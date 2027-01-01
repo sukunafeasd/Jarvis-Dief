@@ -1,5 +1,10 @@
 # Historico
 
+## 1.0.2
+
+- Uma sessão do Jarvis por conta. O novo login encerra a sessão anterior.
+- Os ajustes da conta são consultados ao entrar e a abertura remota de conexões mostra a configuração neste computador.
+
 ## 1.0.1
 
 - Exibe no Painel os estados das conexões e abre o cartão de configuração no computador vinculado.

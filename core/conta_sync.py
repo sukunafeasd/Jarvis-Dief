@@ -63,21 +63,23 @@ class AccountSync:
     def step(self,job):
         account=self.account
         if not account.connected:return
-        identifier=account.identifier
+        identifier=account.identifier;token=account.token
         try:
             if isinstance(job,tuple):
-                try:data=self.client.set_theme(account.token,identifier,job[1])
+                try:data=self.client.set_theme(token,identifier,job[1])
                 except Refused as error:self.notify('recusa',str(error));return
                 self._apply(data.get('user') or {});self._online(True);return
-            now=self.clock();token=account.token
+            now=self.clock()
             if now-self._renewed>RENEW_SECONDS or token_expiry(token)-now<RENEW_SECONDS*2:
-                fresh,user=self.client.refresh(token);account.renew(fresh);self._renewed=now
+                fresh,user=self.client.refresh(token)
+                if not account.renew(fresh,expected_token=token):return
+                token=fresh or token;self._renewed=now
             else:user=self.client.profile(token,identifier)
             self._read=self.clock();self._online(True);self._warm()
             if user.get('role') in ('banned','pending'):raise Blocked('O acesso desta conta mudou no Painel.')
             self._apply(user);self._cloud()
-        except SessionEnded as error:account.expire(str(error));self.notify('fim',str(error))
-        except Blocked as error:account.expire(str(error));self.notify('fim',str(error))
+        except (SessionEnded,Blocked) as error:
+            if account.expire(str(error),expected_token=token):self.notify('fim',str(error))
         except Offline:self._online(False)
         except PanelError as error:self.notify('recusa',str(error))
         except Exception as error:print('[Conta] sincronizacao adiada: '+type(error).__name__)

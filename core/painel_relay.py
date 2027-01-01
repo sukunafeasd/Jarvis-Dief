@@ -7,18 +7,17 @@ from uuid import uuid4
 
 from core import cofre, local_data
 from core.conta_painel import account
-from core.painel_api import PanelClient, PanelError
+from core.painel_api import PanelClient, PanelError, SessionEnded
 from core.release_identity import VERSION
 from memory.config_manager import load_api_keys
 
 
-def device_identity(reset=False):
+def device_identity():
     path = local_data.data_file("painel-device.bin")
-    if not reset:
-        try:
-            return json.loads(cofre.read(path))
-        except FileNotFoundError:
-            pass
+    try:
+        return json.loads(cofre.read(path))
+    except FileNotFoundError:
+        pass
     identity = {"id": uuid4().hex, "key": token_hex(32)}
     cofre.write(path, json.dumps(identity).encode("utf-8"))
     return identity
@@ -123,10 +122,10 @@ class PanelRelay:
         while True:
             current = account()
             if current.connected and acesso.liberado():
+                token = current.token
                 try:
                     identity = await asyncio.to_thread(device_identity)
                     cloud = nuvem.nuvem()
-                    token = current.token
                     owner_id = current.identifier
                     if self.result:
                         owner, result = self.result
@@ -152,6 +151,11 @@ class PanelRelay:
                     if job and not self.active and current.connected and current.token == token:
                         task = asyncio.create_task(self.execute(job, cloud, identity, owner_id, data["remote"]))
                         self.active = (job["id"], owner_id, task)
+                except SessionEnded as error:
+                    if current.expire(str(error), expected_token=token):
+                        self.cancel_active()
+                        self.result = None
+                        self.jarvis.ui.panel_session_ended(str(error))
                 except (PanelError, OSError, ValueError):
                     pass
             await asyncio.sleep(5 if self.active else 9)

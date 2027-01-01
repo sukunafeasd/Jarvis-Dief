@@ -98,7 +98,10 @@ class PanelClient:
         detail=data.get('detail') if isinstance(data,dict) else None
         message=str(detail)[:300] if isinstance(detail,str) else ''
         if response.status_code<300 and isinstance(data,dict):return data,response
-        if token and (response.status_code==401 or response.headers.get('x-dief-error')=='session_conflict'):raise SessionEnded()
+        ended = response.headers.get('x-dief-error') in ('session_conflict','jarvis_session_conflict')
+        if token and (response.status_code==401 or ended):
+            if ended and message:raise SessionEnded(message)
+            raise SessionEnded()
         if response.status_code>=500 or data is None or 300<=response.status_code<400:raise Offline()
         if response.status_code==429:raise Refused(message or 'Muitas tentativas seguidas. Espere alguns minutos.')
         raise (Blocked if response.status_code==403 else Refused)(message or 'O site recusou o pedido.')

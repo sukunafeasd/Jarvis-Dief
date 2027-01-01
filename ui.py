@@ -6083,13 +6083,13 @@ class MainWindow(AccountShell, StageShell, QMainWindow):
         hub=getattr(self,'_settings_hub',None)
         if hub is not None and not hub.isVisible():self._settings_hub=None;hub._leaving=True;hub.close();hub.deleteLater();QTimer.singleShot(5000,self._aquecer_configs)
 
-    def open_connection(self,identifier):
+    def open_connection(self,identifier,*,start=True):
         """Conexoes, ja com o passo a passo deste servico."""
         if not acesso.liberado():return
         hub=getattr(self,'_settings_hub',None)
         if hub is None or not hub.isVisible():self._open_settings_tab('connections');hub=self._settings_hub
         else:hub.open_page('connections')
-        hub.services_page.escolher(identifier,True)
+        hub.services_page.escolher(identifier,start)
 
     def _open_settings_tab(self,index):
         if not acesso.liberado():return
@@ -7083,7 +7083,7 @@ class MainWindow(AccountShell, StageShell, QMainWindow):
                 from core.conexoes import CATALOGO
                 if value not in CATALOGO or not acesso.liberado():
                     raise ValueError("Conexão indisponível.")
-                self.open_connection(value)
+                self.open_connection(value,start=False)
             elif action == "setting":
                 setting = request.get("setting")
                 config = _read_full_config()
@@ -8433,6 +8433,9 @@ class JarvisUI:
         if 'error' in box:
             raise box['error'] if isinstance(box['error'], (ValueError, OSError)) else ValueError(f"{type(box['error']).__name__}: {box['error']}")
         return box.get('value')
+
+    def panel_session_ended(self, message):
+        self._win._account_bridge.event.emit("fim", message)
 
     def control_interface(self, action, value="", setting="", *, user_context=None):
         request = {"action": action, "value": value, "setting": setting, "done": threading.Event()}

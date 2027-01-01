@@ -18,11 +18,6 @@ from core import acesso,themes
 def _text(value):return json.dumps(value,ensure_ascii=False)
 
 
-def local_root():
-    from core.local_data import ROOT
-    return ROOT
-
-
 class _Bridge(QObject):
     """Leva os avisos da linha de trabalho para a interface."""
     event=pyqtSignal(str,object)
@@ -54,6 +49,7 @@ class AccountShell:
 
     def _account_open(self):
         """Conta reconhecida: destrava e segue para a abertura."""
+        if not self._panel_account().connected:return
         acesso.liberar();self._account_locked(False);self._account_sync.start();self._account_entered=True
         if self._stage is not None:self._stage_finish_login()
         else:self._light_finish_login()
@@ -176,17 +172,21 @@ class AccountShell:
         if result=='switch':
             self._account_view('trocando');self._log.append_log('SYS: Conta '+account.name+' carregada. Reabrindo com os dados dela.');QTimer.singleShot(1700,self._account_restart);return
         self._account_view('reconhecendo')
-        if result=='claimed' or not (local_root()/'nuvem.json').exists():return self._account_cloud()
-        # O perfil aparece por instantes ao lado do nucleo antes de a abertura seguir.
-        QTimer.singleShot(200 if self.hud.motion_reduced or self._stage is None else 1700,self._account_open)
+        return self._account_cloud()
 
     def _account_cloud(self):
-        """Primeira vez desta conta aqui: traz os ajustes dela antes de abrir, com limite de tempo."""
+        """Consulta a cópia da conta antes de abrir, com limite de tempo."""
         emit=self._account_bridge.event.emit;client=self._account_sync.client;done=threading.Event()
+        account=self._panel_account();token=account.token
         def work():
             from core import nuvem
+            from core.painel_api import SessionEnded
             try:result=nuvem.nuvem(client).sincronizar(enviar=False)
-            except Exception as error:result={'trouxe':0,'trancados':0,'nomes':[]};print('[Nuvem] primeira vez:',type(error).__name__)
+            except SessionEnded as error:
+                done.set()
+                if account.expire(str(error),expected_token=token):emit('fim',str(error))
+                return
+            except Exception as error:result={'trouxe':0,'trancados':0,'nomes':[]};print('[Nuvem] entrada:',type(error).__name__)
             if not done.is_set():done.set();emit('nuvem_pronta',result)
         def give_up():
             if not done.is_set():done.set();emit('nuvem_pronta',{'trouxe':0,'trancados':0,'nomes':[]})
@@ -242,7 +242,7 @@ class AccountShell:
         account=self._panel_account()
         if name=='tema' and acesso.liberado():self._wear_theme()
         elif name=='recusa':self._account_notice(value);self._wear_theme()
-        elif name=='fim':self._log.append_log('SYS: '+str(value)+' Entre de novo para continuar.');self._account_tries=0;self._account_lock(str(value))
+        elif name=='fim' and not account.connected:self._log.append_log('SYS: '+str(value));self._account_tries=0;self._account_lock(str(value))
         elif name=='rede' and value is False:self._log.append_log('SYS: Sem contato com o site do Painel. O último tema continua carregado.')
         page=getattr(getattr(self,'_settings_hub',None),'theme_page',None)
         if page is not None:page.refresh()
