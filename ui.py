@@ -7079,6 +7079,11 @@ class MainWindow(AccountShell, StageShell, QMainWindow):
                 return
             elif action == 'open_settings':
                 self._open_settings_tab(value or 'profile')
+            elif action == 'open_connection':
+                from core.conexoes import CATALOGO
+                if value not in CATALOGO or not acesso.liberado():
+                    raise ValueError("Conexão indisponível.")
+                self.open_connection(value)
             elif action == "setting":
                 setting = request.get("setting")
                 config = _read_full_config()

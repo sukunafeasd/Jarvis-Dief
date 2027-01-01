@@ -277,7 +277,7 @@ class Nuvem:
         if body.get('v')!=1:raise ValueError('O cartão da nuvem é de uma versão mais nova do Jarvis. Atualize este aqui.')
         self.state['versao']=item.get('replaced_at') or item.get('created_at');return body
 
-    def sincronizar(self,enviar=True):
+    def sincronizar(self,enviar=True,*,origem="automatic"):
         """Uma volta completa: traz o que ha de novo, junta e, se algo mudou aqui, manda."""
         with self.lock:
             item=self._achar();stamp=(item or {}).get('replaced_at') or (item or {}).get('created_at');body=None;done=[];locked=self.state.get('trancados',0)
@@ -289,7 +289,9 @@ class Nuvem:
                 if item and body is None:body=self.baixar(item)
                 pack=zlib.compress(json.dumps(self.empacotar(body),ensure_ascii=False,separators=(',',':')).encode('utf-8'),9);picture=embrulhar(cartao(self.account.name),pack)
                 if len(picture)>LIMITE:raise ValueError('Os dados passaram do tamanho que o site aceita.')
-                sent=self.client.upload(self._token(),{'title':TITULO,'description':NOTA,'visibility':'private',**({'replace_file_id':item['id']} if item else {})},('jarvis-nuvem.png',picture,'image/png'))
+                fields={'title':TITULO,'description':NOTA,'visibility':'private','jarvis_backup_origin':origem}
+                if item:fields['replace_file_id']=item['id']
+                sent=self.client.upload(self._token(),fields,('jarvis-nuvem.png',picture,'image/png'))
                 self.state.update(arquivo=sent['id'],enviado=_agora(),pendente=False,visto=True);self._sent=time.monotonic();fresh=self.client.call('GET','/files/'+sent['id'],self._token())[0];self.state['versao']=fresh.get('replaced_at') or fresh.get('created_at');result['mandou']=True
             self._save();return result
 

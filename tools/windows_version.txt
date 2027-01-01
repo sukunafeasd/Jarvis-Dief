@@ -4,10 +4,10 @@ VSVersionInfo(
   kids=[StringFileInfo([StringTable('040904B0', [
     StringStruct('CompanyName','DIEF JARVIS'),
     StringStruct('FileDescription','DIEF JARVIS - Instalacao e atualizacao'),
-    StringStruct('FileVersion','1.0.0'),
+    StringStruct('FileVersion','1.0.1'),
     StringStruct('InternalName','DIEF JARVIS'),
     StringStruct('OriginalFilename','DIEF-JARVIS-Setup.exe'),
     StringStruct('ProductName','DIEF JARVIS'),
-    StringStruct('ProductVersion','1.0.0')
+    StringStruct('ProductVersion','1.0.1')
   ])]), VarFileInfo([VarStruct('Translation',[1033,1200])])]
 )

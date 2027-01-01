@@ -77,7 +77,7 @@ class FaixaNuvem(QWidget):
         self.agora.setEnabled(False);self.detalhe.setText('Salvando…')
         def work():
             from core.nuvem import nuvem
-            try:cloud=nuvem();cloud._sent=0.;cloud.state['pendente']=True;cloud.sincronizar();text=''
+            try:cloud=nuvem();cloud._sent=0.;cloud.state['pendente']=True;cloud.sincronizar(origem="manual");text=''
             except ValueError as error:text=str(error)
             except Exception as error:text='O site não respondeu agora. Tento de novo sozinho.' if type(error).__name__!='Refused' else 'O site pediu para esperar um pouco. Tento de novo sozinho.'
             try:self.feito.emit(text)

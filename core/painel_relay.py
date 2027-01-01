@@ -1,6 +1,7 @@
 """Connect the shared Panel account to the optional remote chat."""
 import asyncio
 import json
+import re
 from secrets import token_hex
 from uuid import uuid4
 
@@ -29,11 +30,18 @@ def backup_now(cloud):
             return False, "O backup está desativado nas Conexões do Jarvis."
         cloud._sent = 0.
         cloud.state["pendente"] = True
-        saved = cloud.sincronizar()
+        saved = cloud.sincronizar(origem="manual")
         if not saved["mandou"]:
             return False, "O Jarvis não conseguiu salvar a atualização da cópia."
-        return True, ("Cópia privada atualizada. " + ("O cofre deste computador está desbloqueado."
-            if cloud.estado()["pin"] else "Desbloqueie o PIN no EXE para sincronizar as conexões protegidas."))
+        return True, "Cópia privada atualizada."
+
+
+def connection_catalog(conexoes):
+    return [
+        {"id": item["id"], "name": item["nome"][:100], "category": item["categoria"][:60], "state": item["estado"]}
+        for item in conexoes.lista(tudo=True)
+        if re.fullmatch(r"[a-z0-9_]{1,36}", item["id"])
+    ][:120]
 
 
 class PanelRelay:
@@ -79,7 +87,14 @@ class PanelRelay:
         try:
             if job["kind"] == "backup":
                 success, detail = await asyncio.to_thread(backup_now, cloud)
-            elif allow_chat:
+            elif job["kind"] == "connection":
+                if allow_chat:
+                    result = await asyncio.to_thread(self.jarvis.ui.control_interface, "open_connection", job["text"])
+                    success = bool(result.get("ok"))
+                    detail = "Conexão aberta no Jarvis." if success else "O Jarvis não conseguiu abrir essa conexão."
+                else:
+                    success, detail = False, "O acesso pelo Painel está desativado neste computador."
+            elif job["kind"] == "chat" and allow_chat:
                 success, detail = await self.dispatch(job["text"])
             else:
                 success, detail = False, "O chat remoto foi desativado no Jarvis."
@@ -120,14 +135,14 @@ class PanelRelay:
                         self.result = None
                     flags = await asyncio.to_thread(load_api_keys)
                     cloud_state = await asyncio.to_thread(cloud.estado)
-                    services = await asyncio.to_thread(
-                        lambda: {item["id"]: item["estado"] == "ligada" for item in conexoes.ligadas()
-                                 if not item["id"].startswith("p_")}
-                    )
+                    catalog = await asyncio.to_thread(connection_catalog, conexoes)
+                    legacy = [item for item in catalog
+                              if item["state"] in ("ligada", "expirou") and not item["id"].startswith("p_")]
+                    services = {item["id"]: item["state"] == "ligada" for item in legacy[:48]}
                     data = {
                         **identity, "version": VERSION, "remote": bool(flags.get("painel_remote_chat")),
                         "backup": cloud_state["ligada"], "pin_unlocked": cloud_state["pin"],
-                        "connections": services, "can_claim": self.active is None,
+                        "connections": services, "catalog": catalog, "can_claim": self.active is None,
                         "active_job": self.active[0] if self.active else None,
                     }
                     status, _ = await asyncio.to_thread(self.client.call, "POST", "/jarvis/device/tick", token, data, (4, 7))

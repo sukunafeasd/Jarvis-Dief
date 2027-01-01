@@ -1,5 +1,10 @@
 # Historico
 
+## 1.0.1
+
+- Exibe no Painel os estados das conexões e abre o cartão de configuração no computador vinculado.
+- Registra separadamente os backups automáticos e os solicitados manualmente pela conta.
+
 ## 1.0.0 — novo canal estável
 
 - Nova base do Jarvis com as melhorias da revisão 2.10.0, presença no Painel e chat remoto opcional.
