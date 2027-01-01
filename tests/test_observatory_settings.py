@@ -25,7 +25,7 @@ class ObservatorySettingsTests(unittest.TestCase):
             ('spotify_control','google_calendar','notion_service','context7','deep_research','gmail_control','whatsapp_web')]
         with patch('core.settings_connections.external_status',return_value={'connected':False}),patch('core.settings_connections.local_status',return_value={'available':True}):
             self.hub.refresh()
-        self.hub.show();self.hub.open_page('connections')
+        self.hub.show();self.hub.tabs.addWidget(self.page);self.hub.tabs.setCurrentWidget(self.page);self.page.show()      # a pagina antiga so existe para credenciais proprias
         for width,height in ((1366,900),(1920,1080),(800,600)):
             self.hub.resize(width,height);QTest.qWait(250)
             self.assertEqual(self.page.account_scroll.horizontalScrollBar().maximum(),0)
@@ -40,7 +40,7 @@ class ObservatorySettingsTests(unittest.TestCase):
         self.assertTrue(self.page.forge_connection.isVisible());self.assertTrue(self.page.rows['gmail'].isHidden())
         self.page.search.setText('spotify');QTest.qWait(60)
         self.assertTrue(self.page.forge_connection.isHidden());self.assertTrue(self.page.rows['plugin:spotify_control'].isVisible())
-        self.page.search.clear();self.page.categories.setCurrentIndex(2);QTest.qWait(80)
+        self.page.search.clear();self.hub.open_page('skills');QTest.qWait(80)
         self.assertTrue(self.hub.grab().save(str(OUTPUT/'skills-800.png')))
 
     def test_profile_screens_and_actions_keep_form_values(self):
@@ -56,7 +56,7 @@ class ObservatorySettingsTests(unittest.TestCase):
                 self.assertTrue(self.hub.grab().save(str(OUTPUT/f'{key}-{width}.png')))
         self.hub.open_page('profile');self.assertEqual(self.hub.city.text(),'Porto Alegre, RS')
         self.hub.panel_sounds_muted.setChecked(True);self.assertTrue(self.hub.panel_sounds_muted.isChecked())
-        self.hub.close();self.assertFalse(self.hub.timer.isActive())
+        self.hub.discard();self.hub.close();self.assertFalse(self.hub.timer.isActive())
         self.assertNotEqual(self.hub.core_preview._light.state(),self.hub.core_preview._light.State.Running)
 
     def test_forge_restores_account_and_model_and_respects_edits(self):

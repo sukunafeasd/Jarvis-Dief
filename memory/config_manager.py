@@ -50,12 +50,25 @@ def mutate_config(mutation, *, path=None) -> None:
 def save_api_keys(gemini_api_key: str, *, path=None) -> None:
     mutate_config(lambda data: data.update(gemini_api_key=gemini_api_key.strip()), path=path)
 
+# A interface consulta a configuracao muitas vezes por segundo. O texto fica em
+# memoria e o disco so e lido de novo quando o arquivo muda.
+_config_cache = {}
+
+
 def load_api_keys() -> dict:
-    prepare_storage()
-    if not CONFIG_FILE.exists():
+    if not _config_cache.get("prepared") == str(CONFIG_FILE):
+        prepare_storage()
+        _config_cache.clear(); _config_cache["prepared"] = str(CONFIG_FILE)
+    try:
+        info = CONFIG_FILE.stat()
+    except OSError:
         return {}
     try:
-        data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        stamp = (info.st_mtime_ns, info.st_size, info.st_ino)
+        if _config_cache.get("stamp") != stamp:
+            _config_cache["text"] = CONFIG_FILE.read_text(encoding="utf-8")
+            _config_cache["stamp"] = stamp
+        data = json.loads(_config_cache["text"])
         return data if isinstance(data, dict) else {}
     except Exception as e:
         print(f"❌ Failed to load api_keys.json: {e}")
@@ -147,6 +160,31 @@ def save_hud_style(style: str) -> None:
 # Everything here is optional and has a working default, so an untouched
 # config behaves exactly like a configured one. Each value is also a way out:
 # if a future model dislikes one of these, set it back and nothing else changes.
+
+def get_memory_paused() -> bool:
+    """Com a memoria pausada nada novo e guardado; o que existe segue legivel."""
+    return load_api_keys().get('memory_paused') is True
+
+
+def save_memory_paused(paused: bool) -> None:
+    _save_flag('memory_paused', bool(paused))
+
+
+def get_voice_volume() -> float:
+    """Ganho aplicado so a voz do Jarvis, de 0 a 1."""
+    value = load_api_keys().get('voice_volume', 100)
+    return max(0, min(100, value)) / 100 if isinstance(value, (int, float)) and not isinstance(value, bool) else 1.0
+
+
+REASONING = {'rapido': 'MINIMAL', 'equilibrado': 'LOW', 'profundo': 'MEDIUM'}
+
+
+def get_reasoning() -> str:
+    """Quanto a IA pensa antes de falar. O equilibrado custa pouco tempo e evita
+    respostas apressadas em pedidos com mais de uma etapa."""
+    value = str(load_api_keys().get('raciocinio') or 'equilibrado')
+    return value if value in REASONING else 'equilibrado'
+
 
 def get_thinking_enabled() -> bool:
     """Whether the Live model may spend tokens thinking before it answers.

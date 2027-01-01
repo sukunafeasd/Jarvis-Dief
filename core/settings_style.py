@@ -6,6 +6,7 @@ from core.observatory_theme import space_texture
 from PyQt6.QtWidgets import QDialog, QGraphicsDropShadowEffect, QPushButton
 from pathlib import Path
 import os
+import time
 
 SETTINGS_STYLE = """
 QDialog { background:#020a12; color:#f2f6ff; }
@@ -56,6 +57,10 @@ QCheckBox { spacing:10px; padding:8px 0; }
 QCheckBox::indicator { width:34px; height:18px; border:1px solid #3d6684; border-radius:10px; background:qradialgradient(cx:.25,cy:.5,radius:.25,fx:.25,fy:.5,stop:0 #c0e3ff,stop:.85 #90b9dd,stop:.95 #123047,stop:1 #071421); }
 QCheckBox::indicator:checked { border-color:#57dfff; background:qradialgradient(cx:.75,cy:.5,radius:.25,fx:.75,fy:.5,stop:0 #ffffff,stop:.8 #d3f8ff,stop:.95 #00b8ff,stop:1 #007aba); }
 QCheckBox::indicator:focus { border:2px solid #e6f9ff; }
+QSlider::groove:horizontal { height:8px; border-radius:4px; background:#031321; border:1px solid #285f80; }
+QSlider::sub-page:horizontal { border-radius:4px; background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #0877bd,stop:.7 #29c7ff,stop:1 #b8f4ff); }
+QSlider::handle:horizontal { width:18px; height:18px; margin:-6px 0; border-radius:9px; background:#e3f8ff; border:1px solid #57dfff; }
+QSlider::handle:horizontal:focus { border:2px solid #ffffff; }
 QScrollArea { border:0; background:transparent; }
 QTabBar::tab { color:#a7d3ed; background:#03101d; border:1px solid #25618a; border-radius:6px; padding:10px 18px; margin-right:6px; min-width:64px; }
 QTabBar::tab:selected { background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #167bb3,stop:.5 #064478,stop:1 #138ccb); color:#ffffff; border-color:#8cddff; }
@@ -66,7 +71,35 @@ QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical { height:0; }
 QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical { background:transparent; }
 QToolTip { background:#0b2029; color:#edfaff; border:1px solid #48b6c7; padding:6px; }
 """
+SETTINGS_STYLE+='''
+QFrame#folha { background:#04121e; border:1px solid #1f5f86; border-radius:12px; }
+QLabel#folhaTitulo { font-size:17px; font-weight:600; color:#e3f3ff; }
+QLabel#folhaTexto { font-size:13px; color:#b9d6e8; }
+QLabel#folhaPasso { font-size:13px; color:#d4eaf8; padding:2px 0; }
+QLabel#folhaDica { font-size:12px; color:#87b1cb; }
+QWidget#certeza { background:#06271d; border:1px solid #2f9e6b; border-radius:12px; }
+QLabel#certezaTitulo { font-size:18px; font-weight:600; color:#ecfff5; }
+QLabel#certezaConta { font-size:13px; color:#b6e6cd; }
+QLabel#certezaParte { font-size:14px; font-weight:600; color:#e3f3ff; }
+QLabel#certezaValor { font-size:13px; color:#a9d3c0; }
+QLabel#folhaEstado { font-size:13px; font-weight:600; color:#a4eff7; padding:2px 0; }
+QLabel#grupoPlacas { font-size:13px; font-weight:600; color:#a9d3ec; padding:6px 2px 2px 2px; }
+QPushButton#segmento { padding:6px 13px; border-radius:11px; background:#051726; border:1px solid #235878; color:#a9cfe6; min-height:18px; }
+QPushButton#segmento:hover { border-color:#65e8f3; color:#ffffff; }
+QPushButton#segmento:checked { background:#0b4f7d; border-color:#7bd9ff; color:#ffffff; font-weight:600; }
+QPushButton#folhaPrincipal { background:#0b6fb0; border:1px solid #8cdcff; border-radius:12px; padding:10px 16px; color:#ffffff; font-size:14px; font-weight:600; }
+QPushButton#folhaPrincipal:hover { background:#1283cc; }
+QPushButton#folhaPrincipal:disabled { background:#0d2b3e; color:#7f9dad; border-color:#27536d; }
+'''
 SETTINGS_STYLE=SETTINGS_STYLE.replace('@ICONS@',(Path(__file__).resolve().parents[1]/'resources/ui-icons').as_posix())
+
+MENU_STYLE='''
+QMenu { background:#04131f; border:1px solid #4ebbea; border-radius:10px; padding:6px; color:#e1f2ff; font-family:'Segoe UI'; font-size:13px; }
+QMenu::item { padding:8px 26px 8px 14px; border-radius:7px; margin:1px 2px; }
+QMenu::item:selected { background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #471723,stop:.5 #21121c,stop:1 #45141d); color:#ffffff; }
+QMenu::item:disabled { color:#6f91a5; }
+QMenu::separator { height:1px; background:#1b5677; margin:6px 8px; }
+'''
 
 
 def settings_icon(icon):
@@ -125,6 +158,9 @@ class SettingsSurface(QDialog):
     @lightPhase.setter
     def lightPhase(self,value):
         self._light_phase=value
+        now=time.monotonic()
+        if now-getattr(self,'_light_at',0)<.05:return
+        self._light_at=now
         region=QRegion(0,58,self.width(),16).united(QRegion(self.width()-18,0,18,self.height()))
         region=region.united(QRegion(0,self.height()-16,self.width(),16))
         self.update(region)
@@ -168,7 +204,46 @@ class SettingsSurface(QDialog):
             if self.isMinimized(): self._ambient.stop()
             elif self.isVisible(): self.animate_entry()
 
+    def set_backdrop(self,pixmap):
+        """Foto do palco ao abrir: vira luz desfocada do tema atras dos paineis."""
+        if pixmap.isNull():return
+        small=pixmap.scaled(96,54,Qt.AspectRatioMode.KeepAspectRatioByExpanding,Qt.TransformationMode.SmoothTransformation)
+        self._backdrop=small.scaled(384,216,Qt.AspectRatioMode.KeepAspectRatioByExpanding,Qt.TransformationMode.SmoothTransformation);self._plate_key=None
+
+    def chapa(self):
+        """O fundo pronto deste tamanho: o mundo do tema desfocado atras dos paineis."""
+        from core import themes
+        if not themes.installed():
+            plate=QPixmap(self.size());plate.fill(QColor('#020912'));return plate
+        c=themes.current()['colors'];w,h=self.width(),self.height();light=themes.current()['tone']=='light';key=(w,h,themes.current()['id'])
+        if key!=self._plate_key:
+            self._plate_key=key;plate=QPixmap(w,h);plate.fill(QColor(c['bg']));p=QPainter(plate)
+            picture=getattr(self,'_backdrop',None)
+            if getattr(self,'_backdrop_theme',key[2])!=key[2]:picture=None
+            self._backdrop_theme=key[2]
+            if picture is None:
+                picture=QPixmap(str(themes.ROOT/'resources/temas/previas'/(key[2].partition('-')[0]+'.jpg'))).scaled(64,36,Qt.AspectRatioMode.IgnoreAspectRatio,Qt.TransformationMode.SmoothTransformation)
+            p.drawPixmap(0,0,picture.scaled(self.size(),Qt.AspectRatioMode.KeepAspectRatioByExpanding,Qt.TransformationMode.SmoothTransformation))
+            shade=QLinearGradient(0,0,w,h)
+            for at,alpha in ((0,222),(.55,176),(1,208)):
+                color=QColor(c['bg']);color.setAlpha(alpha if not light else 170);shade.setColorAt(at,color)
+            p.fillRect(plate.rect(),shade);p.end();self._plate=plate
+        return self._plate
+
+    def _paint_themed(self):
+        from core import themes
+        from core.themes import ink
+        plate=self.chapa();painter=QPainter(self);c=themes.current()['colors'];w,h=self.width(),self.height();painter.drawPixmap(0,0,plate)
+        rail=getattr(self,'rail',None);start=(rail.width() if rail else 210)+(18 if w<1000 else 30);margin=18 if w<1000 else 30;end=start+int(max(0,w-start-margin)*self._reveal)
+        line=QLinearGradient(start,64,w-margin,64);line.setColorAt(0,QColor(c['accent']));line.setColorAt(.35,ink('#24535f'));line.setColorAt(1,ink('#24535f',40));painter.setPen(QPen(line,1.4));painter.drawLine(start,64,end,64)
+        if self._ambient.state()==QPropertyAnimation.State.Running:
+            x=start+max(0,w-start-margin)*self._light_phase;beam=QLinearGradient(x-60,64,x+60,64);glow=QColor(c['text']);beam.setColorAt(.5,glow);glow=QColor(c['accent']);glow.setAlpha(0);beam.setColorAt(0,glow);beam.setColorAt(1,glow)
+            painter.setPen(QPen(beam,2));painter.drawLine(max(start,int(x-60)),64,min(w-margin,int(x+60)),64)
+        painter.end()
+
     def paintEvent(self, event):
+        from core import themes
+        if themes.installed():self._paint_themed();return
         painter = QPainter(self)
         painter.fillRect(self.rect(),QColor('#020912'))
         key=(self.width(),self.height(),min(1.5,self.devicePixelRatioF()))

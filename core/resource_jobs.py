@@ -46,7 +46,7 @@ def request(title, detail, callback):
             return 'Resultado registrado. Consulte a operacao '+identifier+'.'
         except Exception as error:
             with LOCK:
-                JOBS[identifier].update(state='failed',completed=False,error=type(error).__name__,uncertain=True)
+                JOBS[identifier].update(state='failed',completed=False,error=type(error).__name__,detail=str(error)[:240] if isinstance(error,ValueError) else '',uncertain=True)
             return 'Nao confirmei o resultado. Consulte a operacao '+identifier+'.'
     message=confirm.request('resource:'+identifier,title,detail,execute,on_resolve=resolved)
     if '[CONFIRMATION_PENDING]' not in message:

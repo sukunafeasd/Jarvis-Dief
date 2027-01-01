@@ -78,6 +78,38 @@ def article_thumbnail(url):
     except (OSError,ValueError,requests.RequestException):
         return ''
 
+class ArticleText(HTMLParser):
+    """Os paragrafos da materia, sem menu, legenda nem propaganda."""
+    def __init__(self):super().__init__();self.parts=[];self.now=None;self.skip=0;self.about=''
+    def handle_starttag(self,tag,attrs):
+        if tag in ('nav','footer','header','aside','script','style','form','figure'):self.skip+=1
+        elif tag=='p' and not self.skip:self.now=[]
+        elif tag=='meta':
+            values=dict(attrs)
+            if (values.get('property',values.get('name','')) or '').lower() in ('og:description','description'):self.about=self.about or values.get('content') or ''
+    def handle_endtag(self,tag):
+        if tag in ('nav','footer','header','aside','script','style','form','figure'):self.skip=max(0,self.skip-1)
+        elif tag=='p' and self.now is not None:
+            text=' '.join(''.join(self.now).split());self.now=None
+            if len(text)>60:self.parts.append(text)
+    def handle_data(self,data):
+        if self.now is not None and not self.skip:self.now.append(data)
+
+
+def article_text(url,limit=2200):
+    """O comeco da materia, para o resumo sair dela e nao so da manchete."""
+    if not url or not public_url(url):return ''
+    try:
+        with public_response(url) as response:
+            if response.status_code!=200 or 'html' not in response.headers.get('Content-Type',''):return ''
+            data=bytearray()
+            for chunk in response.iter_content(32768):
+                data.extend(chunk)
+                if len(data)>=500000:break
+        parser=ArticleText();parser.feed(data.decode(response.encoding if (response.encoding or '').lower().startswith('utf') else 'utf-8',errors='replace'));return ' '.join([parser.about,*parser.parts]).strip()[:limit]
+    except (OSError,ValueError,requests.RequestException):return ''
+
+
 def thumbnail(url):
     try:
         with public_response(url) as response:

@@ -6,6 +6,21 @@ import threading
 from contextlib import contextmanager
 
 
+def preparar():
+    """Na linha principal, antes da interface: carrega a MFC que o pywinauto usa.
+
+    Carregada mais tarde, por uma linha ao lado, ela prendia o carregador do Windows e o
+    aplicativo inteiro ao entrar no Astral.
+    """
+    import os,sys
+    if os.name!='nt':return False
+    sys.coinit_flags=2        # o mesmo modo COM da interface
+    try:
+        import pythoncom,win32api,win32con,win32gui,win32ui      # noqa: F401
+        return True
+    except Exception as error:print('[Controles] preparo:',type(error).__name__);return False
+
+
 @contextmanager
 def desktop():
     import pythoncom

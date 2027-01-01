@@ -1,0 +1,13 @@
+/* Cartoes e fixados com o vidro, o recorte e a letra do tema. */
+body{color:var(--text);background:transparent!important}
+/* O palco mostra este cartao; aqui so continuam a fala e o foco. */
+[data-oculto=sim] body{opacity:0!important;visibility:hidden!important}[data-oculto=sim] canvas{display:none!important}
+body[data-surface=card] main{background:none!important;box-shadow:none!important}
+main{border-radius:var(--r-card)!important;corner-shape:var(--canto)}
+body[data-surface=projection] main{background:var(--textura),linear-gradient(150deg,color-mix(in srgb,var(--accent) 13%,transparent),transparent 45%),color-mix(in srgb,var(--bg2) 82%,transparent)!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 34%,transparent),inset 0 1px 0 color-mix(in srgb,var(--text) 28%,transparent),0 0 60px -18px color-mix(in srgb,var(--accent) 60%,transparent)!important}
+main::before,main::after,body[data-layout=object] main::before,body[data-layout=communications] main::after{border-color:color-mix(in srgb,var(--accent) 24%,transparent)!important;background:none!important;filter:none!important;clip-path:none!important;border-left:0!important;border-right:0!important;border-radius:inherit!important;box-shadow:none!important}
+body[data-surface=projection] main{animation:chegar .7s cubic-bezier(.2,.9,.2,1) both}
+@keyframes chegar{from{opacity:0;transform:perspective(1100px) rotateY(-24deg) translateX(40px);clip-path:inset(100% 0 0 0)}to{opacity:1;transform:none;clip-path:inset(-20px)}}
+header,#title,h1,h2,h3,.metric strong{font-family:var(--display)!important}
+.metric{border-radius:var(--r-ctl)!important}
+@media(prefers-reduced-motion:reduce){main{animation:none!important}}

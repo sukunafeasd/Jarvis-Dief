@@ -86,9 +86,8 @@ def _resolve_youtube(url_or_query: str) -> tuple[str, str, str, str]:
     try:
         import yt_dlp
     except Exception:
-        return "", "", "", ("yt-dlp is not installed, so a YouTube video "
-                            "cannot be played inside the HUD. "
-                            "Run: pip install yt-dlp")
+        from core.componentes import missing
+        return "", "", "", missing('vídeos do YouTube')
 
     query = url_or_query if _YT.search(url_or_query) else f"ytsearch1:{url_or_query}"
     # No "format" here on purpose: ask for everything and choose below, so a

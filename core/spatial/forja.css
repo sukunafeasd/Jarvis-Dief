@@ -33,6 +33,7 @@ textarea:focus-visible{outline:1px solid #00ffff;outline-offset:3px}
 #creationArea{position:absolute;left:calc(var(--panel-width) + 60px);right:0;top:0;bottom:0;opacity:0}
 #creationArea iframe{display:block;width:100%;height:100%;border:0;background:#000}
 #entranceLight{position:absolute;inset:0;width:100%;height:100%;background:transparent;opacity:0;pointer-events:none;z-index:3}
+#promptForm{display:none}
 #exitLight{position:absolute;inset:0;background:#e2fff0;opacity:0;pointer-events:none;z-index:4}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .panel-title{color:#c6e7ff;text-shadow:0 0 12px #2bbfff40}
@@ -51,3 +52,16 @@ textarea:focus-visible{outline-color:#9ee6ff}
 progress{accent-color:#61d7ff}
 [hidden]{display:none!important}
 @media(max-width:600px){#forgeScene{--panel-width:100%}.forge-panel{left:0;top:auto;bottom:0;transform:none;width:100%;max-height:44%;padding:16px 20px}.panel-header{margin-bottom:10px}.model-indicator{margin-bottom:10px}.empty-state{padding:6px 0}#promptForm{margin-top:10px}#creationArea{left:0;top:0;bottom:44%}.steps-container{gap:8px}.step-item{padding:10px}}
+/* Linguagem da Central de controle: vidro azul, borda luminosa, foco em ambar da Forja. */
+#forgeScene{background:radial-gradient(1200px 700px at 78% 40%,#0a2c44 0,#04121e 45%,#020912 100%)}
+.forge-panel{top:18px;bottom:18px;max-height:none;transform:none;left:20px;width:calc(var(--panel-width) + 26px);padding:26px 24px;border:1px solid #7ebcff;border-radius:14px;
+  background:linear-gradient(140deg,rgba(8,36,56,.97),rgba(3,19,31,.97) 32%,rgba(2,13,24,.97) 72%,rgba(6,51,77,.97));box-shadow:0 0 18px #2b8fce40,inset 0 1px 0 #ecfaff70}
+.panel-header{margin-bottom:18px}.panel-title{font-size:14px;letter-spacing:.02em}
+.panel-title,.model-value,#projectName{font-family:'Segoe UI Semibold','Segoe UI',sans-serif}
+.model-value{font-size:14px}#projectName{font-size:17px;color:#edfaff}
+.step-item{background:#06182799;border-color:#25658a}
+.empty-state{color:#87b1cb}
+#creationArea{left:calc(var(--panel-width) + 60px);right:20px;top:18px;bottom:18px;border:1px solid #25658a;border-radius:14px;display:grid;place-items:center;color:#87b1cb;font-size:14px}
+#creationArea::before{content:'A prévia do projeto aparece aqui.'}
+body[data-has-preview="true"] #creationArea::before{content:''}
+@media(max-width:600px){.forge-panel{left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:44%;padding:16px 18px}.panel-header{margin-bottom:10px}#creationArea{left:8px;right:8px;top:8px;bottom:calc(44% + 16px)}}

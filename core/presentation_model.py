@@ -30,7 +30,7 @@ def normalize_model(value):
     if not result['title']:
         result['title']={'weather':'CLIMA','system':'SISTEMA','tasks':'TAREFAS','calendar':'AGENDA',
                          'news':'NOTÍCIAS','files':'ARQUIVOS','memory':'MEMÓRIA','search':'BUSCA',
-                         'gmail':'GMAIL','whatsapp':'WHATSAPP','status':'VERIFICANDO'}.get(result.get('kind'),'INFORMAÇÕES')
+                         'gmail':'GMAIL','whatsapp':'WHATSAPP','market':'COTAÇÃO','score':'PLACAR','home':'CASA','clock':'RELÓGIO','timer':'CONTAGEM','peca':'PEÇA','status':'VERIFICANDO'}.get(result.get('kind'),'INFORMAÇÕES')
     try:focus=int(result.get('focus',0))
     except (ValueError,TypeError,OverflowError):focus=0
     result['focus']=max(0,min(max(0,len(result['items'])-1),focus))

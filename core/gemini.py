@@ -160,6 +160,8 @@ _LADDERS = {
 # survivable — the connect loop drops the tuning and proactive-audio fields and
 # reconnects when the server rejects them.
 LIVE_MODELS = (
+    "models/gemini-live-1",
+    "models/gemini-4-live",
     "models/gemini-3.1-flash-live-preview",
     "models/gemini-2.5-flash-native-audio-preview-12-2025",
 )
@@ -256,14 +258,40 @@ def is_gone_error(err: str) -> bool:
             or "permission" in low or "403" in err)
 
 
+def live_order() -> tuple:
+    """A escada, comecando pelo modelo que a pessoa escolheu em Configuracoes > IA."""
+    try:
+        from memory.config_manager import load_api_keys
+        chosen = str(load_api_keys().get('modelo_de_voz') or '')
+    except Exception:
+        chosen = ''
+    first = [m for m in LIVE_MODELS if chosen and m.endswith('/' + chosen)]
+    return tuple(first + [m for m in LIVE_MODELS if m not in first])
+
+
+_stalls: dict[str, list] = {}
+
+
+def note_live_stall(model: str, now: float | None = None) -> bool:
+    """O modelo ficou mudo. Na segunda vez em dez minutos ele descansa e o proximo assume."""
+    now = time.monotonic() if now is None else now
+    recent = [at for at in _stalls.get(model, []) if now - at < 600] + [now]
+    _stalls[model] = recent
+    if len(recent) < 2:
+        return False
+    _stalls[model] = []
+    _cool(model, _UNAVAILABLE_SECONDS)
+    return True
+
+
 def live_model() -> str:
     """The Live model to open the conversation with: the first rung that is not
     resting. If every one is resting the ladder is used from the top anyway —
     refusing to connect at all is never the better answer."""
-    for m in LIVE_MODELS:
+    for m in live_order():
         if not _cooling(m):
             return m
-    return LIVE_MODELS[0]
+    return live_order()[0]
 
 
 def note_live_failure(model: str, err: str) -> bool:
@@ -284,6 +312,11 @@ def note_live_failure(model: str, err: str) -> bool:
               f"setting it aside.")
         return True
     return False
+
+
+def set_aside(model: str) -> None:
+    """Tira o modelo da escada nesta sessao: a conta ou a configuracao nao serve para ele."""
+    _cool(model, _GONE_SECONDS)
 
 
 def _cooling(model: str) -> bool:

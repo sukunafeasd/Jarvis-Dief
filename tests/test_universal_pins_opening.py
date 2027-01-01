@@ -73,7 +73,7 @@ class UniversalPinTests(unittest.TestCase):
 
     def test_saved_capacity_does_not_allow_replacing_other_pins(self):
         from unittest.mock import Mock
-        saved=[{'key':kind,'data':{'kind':kind,'items':[]},'slot':i} for i,kind in enumerate(('calendar','gmail','news','memory','system','weather'))]
+        saved=[{'key':kind,'data':{'kind':kind,'items':[]},'slot':i} for i,kind in enumerate(('calendar','gmail','news','memory','system','weather','files','search'))]
         self.window._pin_store=Mock();self.window._pin_store.load.return_value=saved
         self.window._pins_restored=False;self.window._pending_saved_pins=None
         with self.assertRaises(ValueError):self.window._pin_data({'kind':'tasks','count':1})

@@ -133,7 +133,9 @@ def field_label(title, description='', icon='settings-2'):
     text=QLabel(title);text.setWordWrap(True);text.setObjectName('fieldTitle');labels.addWidget(text)
     if description:
         detail=QLabel(description);detail.setWordWrap(True);detail.setObjectName('settingsMeta');labels.addWidget(detail)
-    row.addLayout(labels);widget.setMinimumWidth(200);widget.setMaximumWidth(350)
+    row.addLayout(labels,1);widget.setFixedWidth(300)
+    # A linha do formulario usa a altura do campo; sem isto a explicacao era cortada.
+    widget.ensurePolished();widget.setMinimumHeight(max(34,row.heightForWidth(300)))
     return widget
 
 
@@ -155,8 +157,19 @@ class CorePreview(PinnedPreviewFrame):
     def showEvent(self,event):
         super().showEvent(event)
         import os
-        if self.view is None and not self._creating_view and os.environ.get('QT_QPA_PLATFORM')!='offscreen':
-            from core.spatial_view import SpatialCoreView
+        # Criar a pagina 3D pesa: espera a entrada animada terminar.
+        if self.view is None and os.environ.get('QT_QPA_PLATFORM')!='offscreen':
+            QTimer.singleShot(750,self._erguer)
+        self.sync_preview()
+
+    def _erguer(self):
+        from PyQt6 import sip
+        if sip.isdeleted(self) or not self.isVisible():return
+        if self.view is None and not self._creating_view:
+            try:
+                from core.stage_view import StageView
+                SpatialCoreView=lambda parent:StageView(parent,solo=True)
+            except ImportError:from core.light_core_view import LightCoreView as SpatialCoreView
             # Creating WebEngine may process a nested show event before returning.
             self._creating_view=True
             try:
@@ -174,16 +187,16 @@ class CorePreview(PinnedPreviewFrame):
         self.view.sync({'phase':'idle','color':getattr(self.hub,'selected_color','#ff303b'),
             'visible':visible,'motion':'reduced' if self.hub._config().get('reduce_motion') else 'full'})
         if visible and not self.view.failed:
-            if not self.view._health.isActive():
+            if hasattr(self.view,'_health') and not self.view._health.isActive():
                 import time
                 self.view._created=time.monotonic()
                 self.view._health.start(1000)
-        else:self.view._health.stop()
+        elif hasattr(self.view,'_health'):self.view._health.stop()
 
     def hideEvent(self,event):
         if self.view:
             self.view.sync({**self.view._payload,'visible':False})
-            self.view._health.stop()
+            if hasattr(self.view,'_health'):self.view._health.stop()
         super().hideEvent(event)
 
     def closeEvent(self,event):

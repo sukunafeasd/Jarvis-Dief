@@ -11,14 +11,14 @@ class SpectroStore:
     def read(self):
         with LOCK:
             if not self.path.exists():return {'format':1,'allowed_apps':[],'preferences':{},'audit':[]}
-            if self.path.stat().st_size>64000:raise ValueError('Preferencias do Espectro excedem o limite.')
+            if self.path.stat().st_size>64000:raise ValueError('Preferencias do modo Astral excedem o limite.')
             value=json.loads(self.path.read_text(encoding='utf-8'))
-            if not isinstance(value,dict) or value.get('format')!=1 or not isinstance(value.get('preferences'),dict) or not isinstance(value.get('allowed_apps'),list):raise ValueError('Preferencias do Espectro invalidas.')
+            if not isinstance(value,dict) or value.get('format')!=1 or not isinstance(value.get('preferences'),dict) or not isinstance(value.get('allowed_apps'),list):raise ValueError('Preferencias do modo Astral invalidas.')
             if len(value['allowed_apps'])>64 or len(value['preferences'])>64:raise ValueError('Limite de aplicativos atingido.')
             if any(not isinstance(app,str) or not re.fullmatch(r'[\w .-]{1,120}\.exe',app) for app in value['allowed_apps']):raise ValueError('Aplicativo invalido.')
             audit=value.setdefault('audit',[])
             if type(value.get('observation_paused',False)) is not bool:raise ValueError('Preferencia de observacao invalida.')
-            if not isinstance(audit,list) or len(audit)>80:raise ValueError('Historico do Espectro invalido.')
+            if not isinstance(audit,list) or len(audit)>80:raise ValueError('Historico do modo Astral invalido.')
             return copy.deepcopy(value)
     def update(self,callback):
         with LOCK:

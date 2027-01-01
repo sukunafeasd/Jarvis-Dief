@@ -37,7 +37,7 @@ class MemoryVoiceRoutingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_voice_search_with_no_records_does_not_hide_the_brain(self):
         payload,spoken=await self.run_request('Quero que voce busque na lembranca algo sobre musica que eu falei.',{'ok':True,'items':[]})
-        self.assertEqual(payload['outcome'],'empty');self.assertIn('Nao encontrei',spoken)
+        self.assertEqual(payload['outcome'],'empty');self.assertIn('Não encontrei',spoken)
 
 
 if __name__=='__main__':unittest.main()

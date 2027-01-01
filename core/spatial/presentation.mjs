@@ -1147,14 +1147,17 @@ function frame() {
     }
     symbolRig?.update(motionTime,reducedMotion(),model,focusEnergy+pointerEnergy*.22,reducedMotion()?1:assembled);
     panelMotion.update(model,motionTime,cancelled?cancelledAt:now,w,h,reducedMotion(),focusEnergy);
-    renderer.info.autoReset=false;
-    renderer.info.reset();
-    renderer.autoClear=false;
-    renderer.clear();
-    renderer.render(scene, camera);
-    renderer.setViewport(0,0,w,h);
-    renderer.clearDepth();
-    renderer.render(panelMotion.scene,panelMotion.camera);
+    // Quando o palco desenha o cartao, esta pagina so conta o tempo da leitura.
+    if(document.documentElement.dataset.oculto!=='sim') {
+      renderer.info.autoReset=false;
+      renderer.info.reset();
+      renderer.autoClear=false;
+      renderer.clear();
+      renderer.render(scene, camera);
+      renderer.setViewport(0,0,w,h);
+      renderer.clearDepth();
+      renderer.render(panelMotion.scene,panelMotion.camera);
+    }
     document.body.dataset.motionTime=String(reducedMotion()?0:motionTime.toFixed(3));
     document.body.dataset.animationTime = Math.round(now);
     document.body.dataset.drawCalls = renderer.info.render.calls;
@@ -1169,6 +1172,7 @@ function frame() {
     frame,
     model.visible === false || document.hidden
       ? 250
+      : document.documentElement.dataset.oculto === 'sim' ? 80
       : clock < 2500 || document.body.dataset.playback === "active"
         ? 16
         : symbolRig && !reducedMotion() && !cancelled ? 33 : 80,

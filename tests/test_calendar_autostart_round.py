@@ -1,3 +1,4 @@
+import contextlib
 import json
 from pathlib import Path
 import tempfile
@@ -39,14 +40,21 @@ class BirthdayTests(unittest.TestCase):
         self.assertEqual(result['items'][0]['id'], 'birthday')
 
 
-def fixture_task(sid):
-    action = SimpleNamespace(Type=0, Arguments='', Path=str(startup.PROJECT/'DIEF JARVIS.exe'),
-                             WorkingDirectory=str(startup.PROJECT))
-    trigger = SimpleNamespace(Type=9, UserId=sid, Enabled=True)
-    return SimpleNamespace(Name=startup.task_name(sid), Enabled=True, Definition=SimpleNamespace(
-        Principal=SimpleNamespace(UserId=sid, LogonType=3, RunLevel=1),
-        Actions=SimpleNamespace(Count=1, Item=lambda index:action),
-        Triggers=SimpleNamespace(Count=1, Item=lambda index:trigger)))
+class Registry:
+    """Registro em memoria com a mesma interface usada de winreg."""
+    HKEY_CURRENT_USER='user';KEY_SET_VALUE=2;REG_SZ=1
+    def __init__(self):self.values={}
+    def OpenKey(self,hive,path,*_):
+        if path not in self.values:raise FileNotFoundError(path)
+        return contextlib.nullcontext(self.values[path])
+    def CreateKeyEx(self,hive,path,*_):return contextlib.nullcontext(self.values.setdefault(path,{}))
+    def QueryValueEx(self,key,name):
+        if name not in key:raise FileNotFoundError(name)
+        return key[name],1
+    def SetValueEx(self,key,name,_,kind,value):key[name]=value
+    def DeleteValue(self,key,name):
+        if name not in key:raise FileNotFoundError(name)
+        del key[name]
 
 
 class AutostartTests(unittest.TestCase):
@@ -69,15 +77,6 @@ class AutostartTests(unittest.TestCase):
         hub.autostart.setChecked.assert_called_once_with(False)
         self.assertIn('desativado', hub.autostart_notice.setText.call_args.args[0])
 
-    def test_windows_can_return_account_name_instead_of_sid(self):
-        sid = 'S-1-5-21-123'
-        task = fixture_task(sid)
-        task.Definition.Principal.UserId = 'PC\\example'
-        task.Definition.Triggers.Item(1).UserId = 'PC\\example'
-        with patch('win32security.LookupAccountName', return_value=('opaque-sid','PC',1)), \
-                patch('win32security.ConvertSidToStringSid', return_value=sid):
-            self.assertTrue(startup.matches(task, sid))
-
     def test_managed_installation_uses_launcher_outside_version_folder(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
@@ -91,64 +90,6 @@ class AutostartTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 startup.launch_root()
 
-    def test_status_rejects_wrong_identity_arguments_or_unelevated_task(self):
-        sid = 'S-1-5-21-123'
-        task = fixture_task(sid)
-        self.assertTrue(startup.matches(task, sid))
-        task.Definition.Principal.RunLevel = 0
-        self.assertFalse(startup.matches(task, sid))
-        task.Definition.Principal.RunLevel = 1
-        task.Definition.Actions.Item(1).Arguments = '--anything'
-        self.assertFalse(startup.matches(task, sid))
-        self.assertFalse(startup.matches(fixture_task(sid), 'S-1-5-21-456'))
-
-    def test_registration_uses_current_user_interactive_highest_no_password(self):
-        sid = 'S-1-5-21-123'
-        service, folder = Mock(), Mock()
-        folder.GetTasks.side_effect = [[], [fixture_task(sid)]]
-        with tempfile.TemporaryDirectory() as temp, \
-                patch.object(startup, 'PREFERENCE', Path(temp)/'autostart.json'), \
-                patch('core.elevation.is_admin', return_value=True), \
-                patch.object(startup, 'with_scheduler', side_effect=lambda callback: callback(service,folder,sid)), \
-                patch.object(startup, 'remove_legacy') as legacy:
-            startup.set_enabled(True)
-            self.assertEqual(json.loads(startup.PREFERENCE.read_text()), {'enabled':True})
-        definition = service.NewTask.return_value
-        self.assertEqual(definition.Principal.UserId, sid)
-        self.assertEqual(definition.Principal.LogonType, 3)
-        self.assertEqual(definition.Principal.RunLevel, 1)
-        self.assertEqual(definition.Triggers.Create.call_args.args, (9,))
-        self.assertEqual(definition.Actions.Create.return_value.Path, str(startup.PROJECT/'DIEF JARVIS.exe'))
-        self.assertEqual(definition.Settings.ExecutionTimeLimit, 'PT0S')
-        self.assertFalse(definition.Settings.StopIfGoingOnBatteries)
-        self.assertEqual(folder.RegisterTaskDefinition.call_args.args[-3:], (sid,None,3))
-        legacy.assert_called_once()
-
-    def test_unconfirmed_registration_does_not_remove_old_startup(self):
-        service, folder = Mock(), Mock()
-        folder.GetTasks.return_value = []
-        with patch('core.elevation.is_admin', return_value=True), \
-                patch.object(startup, 'with_scheduler', side_effect=lambda callback: callback(service,folder,'sid')), \
-                patch.object(startup, 'atomic_write') as write, \
-                patch.object(startup, 'remove_legacy') as legacy:
-            with self.assertRaises(RuntimeError):
-                startup.set_enabled(True)
-        write.assert_not_called()
-        legacy.assert_not_called()
-
-    def test_disable_removes_only_owned_task_and_persists_opt_out(self):
-        sid = 'S-1-5-21-123'
-        folder = Mock()
-        folder.GetTasks.side_effect = [[fixture_task(sid)], []]
-        with tempfile.TemporaryDirectory() as temp, \
-                patch.object(startup, 'PREFERENCE', Path(temp)/'autostart.json'), \
-                patch('core.elevation.is_admin', return_value=True), \
-                patch.object(startup, 'with_scheduler', side_effect=lambda callback: callback(Mock(),folder,sid)), \
-                patch.object(startup, 'remove_legacy'):
-            startup.set_enabled(False)
-            self.assertFalse(json.loads(startup.PREFERENCE.read_text())['enabled'])
-        folder.DeleteTask.assert_called_once_with(startup.task_name(sid), 0)
-
     def test_default_does_not_override_opt_out(self):
         with tempfile.TemporaryDirectory() as temp, \
                 patch.object(startup, 'PREFERENCE', Path(temp)/'autostart.json'), \
@@ -158,9 +99,39 @@ class AutostartTests(unittest.TestCase):
             startup.ensure_default()
         register.assert_not_called()
 
-    def test_non_admin_cannot_register_task(self):
-        with patch('core.elevation.is_admin', return_value=False), \
-                patch.object(startup, 'with_scheduler') as connect:
-            with self.assertRaises(PermissionError):
-                startup.set_enabled(True)
-        connect.assert_not_called()
+    def windows(self):
+        folder=tempfile.TemporaryDirectory();self.addCleanup(folder.cleanup);root=Path(folder.name)
+        (root/'DIEF JARVIS.exe').touch();registry=Registry()
+        for item in (patch.dict('sys.modules',{'winreg':registry}),patch.object(startup,'os',SimpleNamespace(name='nt',path=startup.os.path,environ={})),
+                patch.object(startup,'PREFERENCE',root/'autostart.json'),patch.object(startup,'launch_root',return_value=root),
+                patch.object(startup,'remove_legacy',return_value=True)):
+            item.start();self.addCleanup(item.stop)
+        return root,registry
+
+    def test_enable_and_disable_need_no_administrator_and_are_confirmed(self):
+        root,registry=self.windows()
+        with patch('core.elevation.is_admin',return_value=False):
+            startup.set_enabled(True);self.assertTrue(startup.enabled())
+            self.assertEqual(registry.values[startup.RUN_KEY][startup.VALUE],'"'+str(root/'DIEF JARVIS.exe')+'"')
+            startup.set_enabled(False);self.assertFalse(startup.enabled())
+        self.assertEqual(json.loads(startup.PREFERENCE.read_text()),{'enabled':False})
+
+    def test_choice_made_in_task_manager_is_respected(self):
+        root,registry=self.windows();startup.set_enabled(True)
+        registry.values[startup.APPROVED_KEY]={startup.VALUE:b'\x03'+b'\0'*11}
+        self.assertFalse(startup.enabled())
+        startup.ensure_default();self.assertFalse(startup.enabled())
+        startup.set_enabled(True);self.assertTrue(startup.enabled())
+
+    def test_nothing_is_enabled_without_a_recorded_choice(self):
+        root,registry=self.windows();startup.ensure_default();self.assertFalse(startup.enabled())
+
+    def test_unconfirmed_change_is_not_saved(self):
+        self.windows()
+        with patch.object(startup,'enabled',return_value=False),self.assertRaises(RuntimeError):startup.set_enabled(True)
+        self.assertFalse(startup.PREFERENCE.exists())
+
+    def test_old_elevated_task_that_cannot_be_removed_is_reported(self):
+        self.windows()
+        with patch.object(startup,'remove_legacy',return_value=False),self.assertRaisesRegex(PermissionError,'Agendador'):startup.set_enabled(False)
+

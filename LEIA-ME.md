@@ -4,11 +4,9 @@ Assistente de desktop em português brasileiro desenvolvido pela Equipe Dief.
 
 ## Abrir
 
-Na distribuicao oficial 1.0, baixe **DIEF-JARVIS-Setup.exe** em https://github.com/sukunafeasd/Jarvis-Dief/releases/latest. Ele prepara o Python privado e as dependencias, instala o aplicativo e cria o atalho **DIEF JARVIS**. Nao e necessario instalar Python manualmente. A primeira preparacao exige internet.
+Baixe **DIEF-JARVIS-Setup.exe** em https://github.com/sukunafeasd/Jarvis-Dief/releases/latest, abra e escolha Instalar. Ele prepara o Python privado e as dependências e cria o atalho **DIEF JARVIS**. A primeira preparação exige internet; depois, o Jarvis abre offline.
 
-O atalho anterior de desenvolvimento continua abrindo os fontes locais. Ele nao se transforma automaticamente no novo instalador. Contas existentes nesse projeto nao sao publicadas nem copiadas para uma instalacao limpa.
-
-O acesso de administrador continua obrigatório. Quando iniciado sem elevação, aparece a tela galáctica do Jarvis; o botão de reinício abre a confirmação oficial do Windows. Cancelar essa confirmação não inicia o assistente nem libera acesso às contas.
+O Jarvis não precisa de administrador. Se algum reparo exigir, há um botão em Configurações > Sistema, e a confirmação é sempre do Windows.
 
 ## Identidade
 

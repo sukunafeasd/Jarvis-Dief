@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import json
 import os
 import platform
 import shutil
@@ -13,13 +14,11 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import quote_plus
 
-from playwright.async_api import (
-    async_playwright,
-    BrowserContext,
-    Page,
-    Playwright,
-    TimeoutError as PlaywrightTimeout,
-)
+from core.depois import Later
+
+# O navegador de automacao pesa; so entra na memoria quando alguem pede uma pagina.
+_playwright = Later('playwright.async_api')
+
 _OS = platform.system()   # "Windows" | "Darwin" | "Linux"
 _CONTROL_SIGNATURE="""e=>({tag:e.tagName,role:e.getAttribute('role'),type:e.getAttribute('type'),
 name:e.getAttribute('aria-label')||(e.getAttribute('aria-labelledby')||'').split(/\\s+/).map(id=>e.ownerDocument.getElementById(id)?.textContent||'').join(' ').trim()||Array.from(e.labels||[]).map(l=>l.textContent).join(' ')||e.innerText||e.getAttribute('placeholder')||e.getAttribute('title')||'',id:e.id,href:e.getAttribute('href')})"""
@@ -482,7 +481,7 @@ class _BrowserSession:
         self._loop.run_forever()
 
     async def _async_init(self):
-        self._pw = await async_playwright().start()
+        self._pw = await _playwright.async_playwright().start()
 
     def run(self, coro, timeout: int = 60) -> str:
         if not self._loop:
@@ -668,7 +667,7 @@ class _BrowserSession:
             try:
                 await p.goto(url, wait_until="domcontentloaded", timeout=30_000)
                 await asyncio.sleep(0.3)
-            except PlaywrightTimeout:
+            except _playwright.TimeoutError:
                 pass   # page may have partially loaded — check URL below
             except Exception as e:
                 print(f"[Browser] goto exception (non-fatal): {e}")
@@ -709,7 +708,7 @@ class _BrowserSession:
                 await loc.click(timeout=8_000)
                 return f"Seletor acionado: {selector}"
             return 'Informe um seletor ou texto.'
-        except PlaywrightTimeout:
+        except _playwright.TimeoutError:
             return 'Elemento não encontrado no tempo disponível.'
         except Exception as e:
             return f"Erro ao clicar: {e}"

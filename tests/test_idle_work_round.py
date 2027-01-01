@@ -92,15 +92,17 @@ class NativeSettingsWorkTests(unittest.TestCase):
 
     def test_profile_tick_does_not_read_logs_or_poll_plugins(self):
         hub = self.hub
-        hub.show();hub.open_page('profile');self.app.processEvents()
+        hub.show();hub.open_page('profile');hub.connections_page;self.app.processEvents()
         with patch.object(self.window, 'get_plugins', Mock()) as inventory, \
                 patch.object(self.window._log, 'toPlainText', wraps=self.window._log.toPlainText) as log, \
                 patch.object(hub.connections_page, 'refresh') as connections:
             for _ in range(10):hub._refresh_tick()
         inventory.assert_not_called();log.assert_not_called();connections.assert_not_called()
+        # A aba Plugins acabou: o nome antigo leva as ferramentas dentro de Conexoes.
         with patch.object(hub.connections_page, 'refresh') as connections:
-            hub.open_page('connections')
-            connections.assert_called_once()
+            hub.open_page('plugins');self.app.processEvents()
+            connections.assert_not_called()
+        self.assertEqual(hub.navigation.currentRow(),hub.page_indices['connections'])
 
     def test_hidden_settings_stop_timer_and_reopening_resumes(self):
         self.assertFalse(self.hub.timer.isActive())

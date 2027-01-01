@@ -1,5 +1,9 @@
-"""Current-user interactive logon task; no passwords or UAC policy changes."""
-import argparse
+"""Abrir com o Windows, para esta conta, sem administrador.
+
+Usa a chave Run do usuario, a mesma que a pessoa ve no Gerenciador de Tarefas.
+Ate a 2.1.1 uma tarefa agendada abria o Jarvis elevado; ela e removida quando
+o Windows permite, e a preferencia salva continua valendo.
+"""
 import json
 import os
 from pathlib import Path
@@ -8,6 +12,10 @@ from core.local_data import ROOT, atomic_write
 
 PREFERENCE = ROOT / 'autostart.json'
 PROJECT = Path(__file__).resolve().parent.parent
+RUN_KEY = r'Software\Microsoft\Windows\CurrentVersion\Run'
+APPROVED_KEY = r'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+VALUE = 'DIEF JARVIS'
+LEGACY_VALUES = ('JARVIS_AI',)
 
 
 def launch_root():
@@ -23,11 +31,50 @@ def launch_root():
     return root
 
 
-def with_scheduler(callback):
-    import pythoncom
-    import win32api
-    import win32security
-    from win32com.client import Dispatch
+def command(root=None):
+    return '"' + str((root or launch_root()) / 'DIEF JARVIS.exe') + '"'
+
+
+def _read(path, name):
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+            return winreg.QueryValueEx(key, name)[0]
+    except FileNotFoundError:
+        return None
+
+
+def enabled():
+    """Estado real no Windows, inclusive se foi desligado no Gerenciador de Tarefas."""
+    if os.name != 'nt':
+        return False
+    value = _read(RUN_KEY, VALUE)
+    if not isinstance(value, str) or os.path.normcase(value) != os.path.normcase(command()):
+        return False
+    approved = _read(APPROVED_KEY, VALUE)
+    return not (isinstance(approved, bytes) and approved and approved[0] & 1)
+
+
+def _delete(path, name):
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.DeleteValue(key, name)
+    except FileNotFoundError:
+        pass
+
+
+def remove_legacy():
+    """Devolve False se a tarefa elevada antiga existe e o Windows negou a remocao."""
+    for name in LEGACY_VALUES:
+        _delete(RUN_KEY, name)
+    try:
+        import pythoncom
+        import win32api
+        import win32security
+        from win32com.client import Dispatch
+    except ImportError:
+        return True
     pythoncom.CoInitialize()
     service = folder = None
     try:
@@ -37,137 +84,59 @@ def with_scheduler(callback):
                 win32security.GetTokenInformation(token, win32security.TokenUser)[0])
         finally:
             token.Close()
+        name = 'DIEF-JARVIS-Logon-' + sid
         service = Dispatch('Schedule.Service')
         service.Connect()
         folder = service.GetFolder('\\')
-        return callback(service, folder, sid)
+        if not any(task.Name == name for task in folder.GetTasks(1)):
+            return True
+        try:
+            folder.DeleteTask(name, 0)
+        except Exception:
+            return False
+        return True
+    except Exception:
+        # Sem o servico de tarefas nao existe tarefa antiga para competir.
+        return True
     finally:
         folder = service = None
         pythoncom.CoUninitialize()
 
 
-def task_name(sid):
-    return 'DIEF-JARVIS-Logon-' + sid
-
-
-def find_task(folder, sid):
-    return next((task for task in folder.GetTasks(1) if task.Name == task_name(sid)), None)
-
-
-def same_user(value, sid):
-    if value == sid:
-        return True
-    import pywintypes
-    import win32security
-    try:
-        account_sid = win32security.LookupAccountName(None, value)[0]
-        return win32security.ConvertSidToStringSid(account_sid) == sid
-    except pywintypes.error:
-        return False
-
-
-def matches(task, sid, root=None):
-    root = launch_root() if root is None else root
-    if task is None or not task.Enabled:
-        return False
-    definition = task.Definition
-    principal = definition.Principal
-    if not same_user(principal.UserId, sid) or principal.LogonType != 3 or principal.RunLevel != 1:
-        return False
-    if definition.Actions.Count != 1 or definition.Triggers.Count != 1:
-        return False
-    action, trigger = definition.Actions.Item(1), definition.Triggers.Item(1)
-    return (action.Type == 0 and not action.Arguments
-            and os.path.normcase(action.Path) == os.path.normcase(str(root / 'DIEF JARVIS.exe'))
-            and os.path.normcase(action.WorkingDirectory) == os.path.normcase(str(root))
-            and trigger.Type == 9 and same_user(trigger.UserId, sid) and trigger.Enabled)
-
-
-def enabled():
-    if os.name != 'nt':
-        return False
-    return with_scheduler(lambda service, folder, sid: matches(find_task(folder, sid), sid))
-
-
-def remove_legacy():
-    import winreg
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                           r'Software\Microsoft\Windows\CurrentVersion\Run',
-                           0, winreg.KEY_SET_VALUE) as key:
-            try:
-                winreg.DeleteValue(key, 'JARVIS_AI')
-            except FileNotFoundError:
-                pass
-    except FileNotFoundError:
-        pass
-
-
 def set_enabled(value):
-    from core.elevation import is_admin
-    if os.name != 'nt' or not is_admin():
-        raise PermissionError('Confirme a permissao de administrador para configurar a inicializacao.')
-    root = launch_root()
-    executable = root / 'DIEF JARVIS.exe'
-    if value and not executable.is_file():
-        raise FileNotFoundError('O EXE do Jarvis nao foi encontrado nesta instalacao.')
-    def configure(service, folder, sid):
-        task = find_task(folder, sid)
-        if value:
-            definition = service.NewTask(0)
-            definition.RegistrationInfo.Description = 'DIEF JARVIS: abertura elevada na entrada desta conta. Desativavel no perfil do Jarvis.'
-            definition.Principal.UserId = sid
-            definition.Principal.LogonType = 3  # Existing interactive token, never a saved password.
-            definition.Principal.RunLevel = 1
-            trigger = definition.Triggers.Create(9)
-            trigger.UserId, trigger.Delay, trigger.Enabled = sid, 'PT15S', True
-            action = definition.Actions.Create(0)
-            action.Path, action.WorkingDirectory = str(executable), str(root)
-            action.Arguments = ''
-            settings = definition.Settings
-            settings.Enabled = True
-            settings.DisallowStartIfOnBatteries = False
-            settings.StopIfGoingOnBatteries = False
-            settings.ExecutionTimeLimit = 'PT0S'
-            settings.MultipleInstances = 2
-            settings.StartWhenAvailable = True
-            folder.RegisterTaskDefinition(task_name(sid), definition, 6, sid, None, 3)
-            if not matches(find_task(folder, sid), sid, root):
-                raise RuntimeError('O Windows nao confirmou a tarefa de inicializacao elevada.')
-        elif task is not None:
-            folder.DeleteTask(task_name(sid), 0)
-            if find_task(folder, sid) is not None:
-                raise RuntimeError('O Windows nao confirmou a remocao da tarefa.')
-    with_scheduler(configure)
+    """Altera, confere no Windows e so entao guarda a preferencia."""
+    if os.name != 'nt':
+        raise OSError('A inicializacao automatica exige Windows.')
+    import winreg
+    if value:
+        root = launch_root()
+        if not (root / 'DIEF JARVIS.exe').is_file():
+            raise FileNotFoundError('O EXE do Jarvis nao foi encontrado nesta instalacao.')
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.SetValueEx(key, VALUE, 0, winreg.REG_SZ, command(root))
+        _delete(APPROVED_KEY, VALUE)
+    else:
+        _delete(RUN_KEY, VALUE)
+    removed = remove_legacy()
+    if enabled() != bool(value):
+        raise RuntimeError('O Windows nao confirmou a alteracao.')
     atomic_write(PREFERENCE, json.dumps({'enabled': bool(value)}).encode('utf-8'))
-    remove_legacy()
+    if not removed and not value:
+        raise PermissionError('Resta uma tarefa antiga criada como administrador. Remova "DIEF-JARVIS-Logon" no Agendador de Tarefas.')
 
 
 def ensure_default():
+    """Aplica a escolha ja feita. Sem escolha registrada, nada e ligado."""
     if os.name != 'nt' or os.environ.get('DIEF_VALIDATION') == '1' or os.environ.get('DIEF_JARVIS_DATA_DIR') or os.environ.get('QT_QPA_PLATFORM') == 'offscreen':
         return
-    preference = json.loads(PREFERENCE.read_text(encoding='utf-8')) if PREFERENCE.exists() else {'enabled': True}
-    if preference.get('enabled') is True:
-        if not enabled():
-            set_enabled(True)
-        else:
-            remove_legacy()
-            if not PREFERENCE.exists():
-                atomic_write(PREFERENCE, json.dumps({'enabled': True}).encode('utf-8'))
-
-
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--enable', action='store_true')
-    parser.add_argument('--report', type=Path, required=True)
-    args = parser.parse_args()
     try:
-        set_enabled(args.enable)
-        result = {'ok': True, 'enabled': enabled()}
-    except Exception as error:
-        result = {'ok': False, 'error': type(error).__name__, 'code': getattr(error, 'hresult', None)}
-    atomic_write(args.report, json.dumps(result).encode('utf-8'))
-
-
-if __name__ == '__main__':
-    main()
+        preference = json.loads(PREFERENCE.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return
+    if not isinstance(preference, dict) or preference.get('enabled') is not True:
+        return
+    # Desligado no Gerenciador de Tarefas e uma decisao da pessoa.
+    if _read(RUN_KEY, VALUE) is None:
+        set_enabled(True)
+    else:
+        remove_legacy()

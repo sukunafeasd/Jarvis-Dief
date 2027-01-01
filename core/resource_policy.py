@@ -38,9 +38,8 @@ def local_status(name):
     missing=[module for module in modules if importlib.util.find_spec(module) is None]
     available=not missing
     if name=='desktop_accessibility':
-        from core.elevation import is_admin
-        available=available and os.name=='nt' and is_admin()
-        if not available:detail+=' Requer Windows, dependencias e administrador.'
+        available=available and os.name=='nt'
+        detail+=' Janelas abertas como administrador so aceitam comandos se o Jarvis tambem estiver assim.' if available else ' Requer Windows e as dependencias do Jarvis.'
     if name=='document_reader' and available:
         from core.document_reader import ocr_engine
         detail+=' OCR disponivel.' if ocr_engine() else ' OCR requer Tesseract.'
@@ -63,3 +62,20 @@ def external_status(name):
         return status()
     from importlib import import_module
     return import_module('core.'+name).status()
+
+
+_uteis={}
+
+
+def usavel(name):
+    """Vale mostrar ao modelo? Ferramenta que exige conta ou pacote ausente so faria ele errar."""
+    import time
+    kept=_uteis.get(name)
+    if kept and time.monotonic()-kept[0]<20:return kept[1]
+    try:
+        from core.extension_suite import CATALOG
+        if name in CATALOG:value=external_status(name) if name in EXTERNAL else local_status(name);good=bool(value.get('installed') and (value.get('authorized') or not value.get('account_required')))
+        elif name in EXTERNAL and name!='fish_audio':value=external_status(name);good=bool(value.get('connected'))
+        else:good=True
+    except Exception:good=False
+    _uteis[name]=(time.monotonic(),good);return good

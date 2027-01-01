@@ -1,23 +1,23 @@
-# DIEF JARVIS 2.1
+# DIEF JARVIS 2.3
 
 Assistente desktop em portugues para Windows 10/11 x64, com interface espacial,
 nucleo holografico, voz, memoria local e integracoes configuradas pelo usuario.
 
-## Atualizacao 2.1: reparos e estabilidade
+> **Usa a 2.1.0 ou a 2.1.1?** Esses instaladores nao conseguem se conectar e nao se
+> atualizam sozinhos. Baixe o instalador novo e abra-o na mesma conta do Windows:
+> ele encontra a instalacao, oferece a atualizacao e mantem contas e memoria.
 
-A versao 2.1.0 reune as correcoes posteriores a 2.0 em voz, noticias,
-contexto, comandos, conexoes e atualizacao Windows. E uma atualizacao de
-manutencao, preservando os modos existentes e os dados locais.
-Veja o [historico de alteracoes](CHANGELOG.md).
+Veja o [historico de alteracoes](CHANGELOG.md) e a
+[matriz de verificacao](docs/2.2.0/MATRIZ.md).
 
 ## Recursos existentes
 
-- Modo Espectro: holograma no desktop, observacao da janela ativa, notas,
+- Modo Astral (antes Espectro): holograma no desktop, observacao da janela ativa, notas,
   marca-texto, setas, cores e desenhos temporarios. Diga "pare de observar"
   para pausar a observacao; "volte a observar" retoma.
 - Modo Forja: criacao de projetos com Codex, conta propria, previa e biblioteca.
   Requer Codex instalado e autenticacao individual em Configuracoes > Conexoes.
-- Protocolo Ultron: diagnostico, monitoramento e recuperacao controlada.
+- Seguranca (Protocolo Ultron): diagnostico, monitoramento e recuperacao controlada.
 - Forma Neural: consulta de memorias com fontes e transicao holografica.
 - Personalidade adaptativa, contexto de tarefas e acompanhamento de etapas.
 - Novos temas, icones, planetas, configuracoes e informacoes fixadas atualizaveis.
@@ -32,10 +32,10 @@ Fish Audio ou conta ChatGPT acompanha o instalador.
 
 Baixe **DIEF-JARVIS-Setup.exe** em
 [Releases](https://github.com/sukunafeasd/Jarvis-Dief/releases/latest).
-Abra o EXE e confirme a solicitacao de administrador do Windows. A tela inicial
-consulta atualizacoes, prepara o Python privado, instala os pacotes declarados
-e verifica arquivos, audio e conexoes antes de abrir o painel.
-A primeira preparacao precisa de internet e pode demorar alguns minutos.
+Abra o EXE e escolha Instalar. Nao e preciso ser administrador: tudo fica na sua
+conta do Windows. O instalador prepara um Python privado, baixa os componentes
+declarados e confere arquivos, audio e conexoes antes de abrir o painel.
+A primeira preparacao precisa de internet, cerca de 3 GB livres e alguns minutos.
 Nao e necessario instalar Python manualmente.
 
 O programa cria um atalho DIEF JARVIS e organiza a instalacao em
@@ -45,9 +45,9 @@ O programa cria um atalho DIEF JARVIS e organiza a instalacao em
 | --- | --- |
 | `versions` | Versoes do aplicativo |
 | `runtime` | Python privado |
-| `environment` | Dependencias isoladas |
-| `data/config` | Configuracoes e autorizacoes pessoais |
-| `data/memory` | Memoria, dados e fixados locais |
+| `env` | Dependencias isoladas, uma pasta por conjunto |
+| `packages` | Pacotes conferidos, para reparar sem internet |
+| `data` | Configuracoes, autorizacoes, memoria e fixados pessoais |
 | `logs` | Registros para diagnostico |
 
 O instalador usa por padrao o certificado local autoassinado **Equipe Dief**.
@@ -55,20 +55,15 @@ Outros computadores podem mostrar aviso de editor desconhecido; a assinatura
 nao e um certificado publico nem uma garantia de reputacao no Windows.
 Manifestos de atualizacao usam Ed25519 e os pacotes sao conferidos por SHA-256.
 
-## Atualizar
+## Atualizar e reparar
 
-Abra pelo atalho DIEF JARVIS. A verificacao inicial consulta somente releases
-estaveis do repositorio oficial. A partir desta versao, uma atualizacao
-disponivel pode ser instalada pela tela inicial; o aplicativo tambem verifica
-novidades durante o uso. Falha de rede mantem a versao instalada; falha de abertura
-preserva a anterior. Contas e memoria nao fazem parte dos pacotes de release.
-Uma atualizacao rejeitada nao e repetida a cada abertura.
-O EXE inicial tambem e atualizado; sua substituicao ocorre ao encerrar uma
-sessao bem-sucedida, quando o Windows libera o arquivo em uso.
+O Jarvis abre a versao instalada sem esperar a rede. Com ele aberto, procura e
+baixa atualizacoes em segundo plano e avisa quando estao prontas; nada e trocado
+sem voce reiniciar. Se a versao nova nao abrir, a anterior volta sozinha.
 
-Usuarios da 1.0 e 2.0 usam o mesmo canal de atualizacao. Se uma instalacao
-antiga nao conseguir atualizar, baixe o novo DIEF-JARVIS-Setup.exe no link
-acima e execute-o no mesmo usuario do Windows. Nao apague a pasta de dados.
+Se faltar algum arquivo, a entrada mostra o que falta e oferece Reparar. O reparo
+usa os pacotes guardados e nao altera contas, memoria ou preferencias.
+Detalhes em [migracao e recuperacao](docs/2.2.0/MIGRACAO-E-RECUPERACAO.md).
 
 ## Conectar
 

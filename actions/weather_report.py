@@ -20,23 +20,23 @@ def condition(code):
 
 
 def weather_action(parameters, player=None, session_memory=None):
-    city = str(parameters.get("city", "")).strip()
-    if not city:
-        from core.profile import read_profile
+    from core.lugares import find, is_mine
+    from core.profile import read_profile
+    city = " ".join(str(parameters.get("city") or "").split())[:120]
+    if is_mine(city):
         city = read_profile()["city"]
     if not city:
-        return json.dumps({"ok": False, "error": "Informe a cidade."}, ensure_ascii=False)
+        return json.dumps({"ok": False, "needs": "city", "error": "Nenhuma cidade salva. Pergunte só a cidade; ela pode ser guardada com save_city=true.",}, ensure_ascii=False)
     when = parameters.get("time", "today")
     if when not in ("today", "tomorrow", "week"):
         return json.dumps({"ok": False, "error": "Período inválido."}, ensure_ascii=False)
     try:
-        response = requests.get("https://geocoding-api.open-meteo.com/v1/search", params={
-            "name": city, "count": 5, "language": "pt", "format": "json"}, timeout=12)
-        response.raise_for_status()
-        places = response.json().get("results", [])
-        if not places:
-            raise ValueError("Cidade não encontrada. Informe também o estado ou país.")
-        place = next((p for p in places if p.get("country_code") == "BR"), places[0])
+        place = find(city)
+        if place is None:
+            raise ValueError("Não encontrei a cidade \"" + city + "\". Confira o nome ou diga também o estado.")
+        if parameters.get("save_city") is True:
+            from memory.config_manager import mutate_config
+            mutate_config(lambda data: data.update(city=", ".join(part for part in (place["name"], place.get("admin1")) if part)))
         response = requests.get("https://api.open-meteo.com/v1/forecast", params={
             "latitude": place["latitude"], "longitude": place["longitude"], "timezone": "auto",
             "current": "temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,is_day",
@@ -68,11 +68,13 @@ def weather_action(parameters, player=None, session_memory=None):
         if player:
             player.show_manifestation({"kind": "weather", "title": "CLIMA", "city": city,
                                        "error": "Não foi possível consultar o clima agora."})
-        return json.dumps({"ok": False, "error": str(error)}, ensure_ascii=False)
+        message = str(error) if isinstance(error, ValueError) and str(error).startswith("Não encontrei") else "O serviço de clima não respondeu. Tente de novo em instantes."
+        return json.dumps({"ok": False, "city": city, "error": message, "exception_type": type(error).__name__}, ensure_ascii=False)
 
 
-TOOL = {"name": "weather_report", "description": "Consulta clima real e mostra a atmosfera dentro da tela do Jarvis. Nunca abre navegador. Fale sobre os dados retornados enquanto são exibidos.",
+TOOL = {"name": "weather_report", "description": "Clima real, agora e na semana, mostrado na tela do Jarvis. Sem 'city', usa a cidade salva no perfil: não pergunte a cidade se ela já está salva. Só informe 'city' quando a pessoa citar outro lugar. Fale sobre os dados devolvidos enquanto aparecem. Nunca abre navegador.",
         "parameters": {"type": "OBJECT", "properties": {
-            "city": {"type": "STRING", "description": "Nome da cidade"},
-            "time": {"type": "STRING", "enum": ["today", "tomorrow", "week"]}}},
+            "city": {"type": "STRING", "description": "Opcional. Outra cidade que a pessoa citou, com estado se ela disser"},
+            "time": {"type": "STRING", "enum": ["today", "tomorrow", "week"]},
+            "save_city": {"type": "BOOLEAN", "description": "true quando a pessoa disser que esta é a cidade dela, para guardar no perfil"}}},
         "handler": weather_action}

@@ -2,3 +2,7 @@
 *.png -text
 *.ico -text
 INICIAR-JARVIS.cmd text eol=crlf
+*.jpg -text
+*.woff2 -text
+*.ttf -text
+*.pack -text

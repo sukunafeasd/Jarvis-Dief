@@ -30,7 +30,7 @@ function preview() {
   if (key === artifactKey) return;
   disposePreview(); artifactKey = key;
   frame = document.createElement('iframe');
-  frame.title = 'Previa do projeto';
+  frame.title = 'Prévia do projeto';
   frame.setAttribute('sandbox', 'allow-scripts');
   frame.setAttribute('referrerpolicy', 'no-referrer');
   frame.setAttribute('allow', "camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'");
@@ -74,8 +74,9 @@ window.updateForge = value => {
   if (!value || typeof value !== 'object' || disposed) return;
   snapshot = {...snapshot, ...value};
   visible = snapshot.visible !== false;
-  document.getElementById('modelStatus').textContent = String(snapshot.engine ?? 'Aguardando conexao');
+  document.getElementById('modelStatus').textContent = String(snapshot.engine ?? 'Aguardando conexão');
   document.getElementById('projectName').textContent = String(snapshot.project ?? '');
+  document.body.dataset.hasPreview = String(Boolean(snapshot.has_preview));
   document.body.dataset.workState = String(snapshot.state ?? 'idle');
   if (Array.isArray(snapshot.activities)) activities(snapshot.activities);
   preview();

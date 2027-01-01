@@ -18,7 +18,7 @@ DEFAULT_THRESHOLDS = {
 }
 
 _COOLDOWN   = 300
-_CPU_STREAK = 3
+_CPU_STREAK = 12   # dois minutos no talo: pico de jogo ou de atualizacao nao e problema
 
 # ── NVML DLL cache (Windows: nvml.dll, Linux: libnvidia-ml.so.1) ─────────────
 _nvml_lib: object = None
@@ -144,9 +144,11 @@ class SystemMonitor:
         self.thresholds   = {**DEFAULT_THRESHOLDS, **(thresholds or {})}
         self._last_alert: dict[str, float] = {}
         self._cpu_streak  = 0
+        self._disk_at     = 0.0
 
-    def _can_alert(self, key: str) -> bool:
-        return (time.monotonic() - self._last_alert.get(key, 0)) > _COOLDOWN
+    def _can_alert(self, key: str, every: int = _COOLDOWN) -> bool:
+        last = self._last_alert.get(key)
+        return last is None or (time.monotonic() - last) > every
 
     def _record(self, key: str):
         self._last_alert[key] = time.monotonic()
@@ -156,7 +158,6 @@ class SystemMonitor:
             cpu  = psutil.cpu_percent(interval=None)
             ram  = psutil.virtual_memory().percent
             temp = _get_cpu_temp()
-            gpu  = _get_gpu_usage()
         except Exception:
             return None
 
@@ -190,11 +191,20 @@ class SystemMonitor:
             )
             self._record("temp")
 
-        if gpu >= 0 and gpu >= self.thresholds["gpu"] and self._can_alert("gpu"):
-            alerts.append(
-                f"[SYSTEM_ALERT] GPU load is at {gpu:.0f}%. "
-                "Briefly inform the user in their language."
-            )
-            self._record("gpu")
+        try:
+            power = psutil.sensors_battery()
+            if power and not power.power_plugged and power.percent <= 15 and self._can_alert("battery", 1800):
+                alerts.append(f"[SYSTEM_ALERT] Bateria em {power.percent:.0f}% e fora da tomada. Avise em uma frase curta.")
+                self._record("battery")
+        except (AttributeError, OSError, NotImplementedError):
+            pass
+        try:
+            from pathlib import Path
+            disk = psutil.disk_usage(Path.home().anchor or "/")
+            if disk.free < 6e9 and time.time() - self._disk_at > 86400:
+                self._disk_at = time.time()
+                alerts.append(f"[SYSTEM_ALERT] Restam só {disk.free / 1e9:.1f} GB no disco do sistema. Avise e ofereça uma limpeza.")
+        except OSError:
+            pass
 
         return " ".join(alerts) if alerts else None

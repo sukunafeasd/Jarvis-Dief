@@ -18,7 +18,7 @@ TONES = {
     'rest': (330, 220), 'awake': (440, 660), 'space': (165, 220, 330),
     'toggle': (620, 930), 'navigation': (520, 780), 'listening': (490, 735),
     'thinking': (280, 420), 'music-start': (440, 660, 880), 'music-pause': (660, 440),
-    'ambient': (110,),
+    'ambient': (110,), 'reminder': (660, 880, 660),
 }
 
 
@@ -41,6 +41,12 @@ def cue_pcm(name, rate=22050):
     return b''.join(frames)
 
 
+def volume_gain(value):
+    """0 a 100 em ganho perceptivel; 50 e o volume original."""
+    if isinstance(value,bool) or not isinstance(value,(int,float)):return 1.0
+    return (max(0,min(100,value))/50)**1.5
+
+
 class SoundDirector(QObject):
     def __init__(self,parent,config_path=None):
         super().__init__(parent)
@@ -51,8 +57,9 @@ class SoundDirector(QObject):
         try:
             cfg=json.loads(Path(config_path).read_text(encoding='utf-8'))
             self.muted=isinstance(cfg,dict) and cfg.get('panel_sounds_muted') is True
+            self.gain=volume_gain(cfg.get('panel_sounds_volume') if isinstance(cfg,dict) else None)
         except (OSError,ValueError):
-            self.muted=False
+            self.muted=False;self.gain=1.0
         self.effects={};self.last={};self.last_any=0;self.speaking=False
         self.visible=False;self.resting=False;self.music=False;self.music_at=0
         self.suspended=False;self.closed=False
@@ -69,7 +76,7 @@ class SoundDirector(QObject):
                         output.setnchannels(1);output.setsampwidth(2);output.setframerate(22050)
                         output.writeframes(cue_pcm(name))
                 effect=QSoundEffect(self);effect.setSource(QUrl.fromLocalFile(str(path)))
-                effect.setVolume(.22);self.effects[name]=effect
+                effect.setVolume(.22*self.gain);self.effects[name]=effect
                 if name=='ambient':effect.setLoopCount(QSoundEffect.Loop.Infinite.value)
         except OSError:
             self.enabled=False
@@ -87,8 +94,12 @@ class SoundDirector(QObject):
             if self.active_priority>priority:return False
             active.stop()
         self.active_cue=name;self.active_priority=priority
-        effect=self.effects[name];effect.setVolume(.055 if self.speaking else .22);effect.play()
+        effect=self.effects[name];effect.setVolume((.055 if self.speaking else .22)*self.gain);effect.play()
         return True
+
+    def set_volume(self,value):
+        self.gain=volume_gain(value)
+        for name,effect in self.effects.items():effect.setVolume(min(1.0,(.055 if name=='ambient' else .22)*self.gain))
 
     def set_muted(self,muted):
         """Mute panel audio without changing capability, scene or other audio."""
@@ -106,7 +117,7 @@ class SoundDirector(QObject):
             for effect in self.effects.values():effect.stop()
             self.active_cue=None;self.active_priority=0
         for name,effect in self.effects.items():
-            if name!='ambient':effect.setVolume(.055 if self.speaking else .22)
+            if name!='ambient':effect.setVolume((.055 if self.speaking else .22)*self.gain)
         self._ambience()
 
     def scene(self,visible=None,resting=None):
@@ -134,7 +145,7 @@ class SoundDirector(QObject):
         playing=self.music
         if self.closed or self.suspended or not self.enabled or self.muted or not self.visible or self.speaking or playing:
             effect.stop();return
-        effect.setVolume(.025 if self.resting else .055)
+        effect.setVolume((.025 if self.resting else .055)*self.gain)
         if not effect.isPlaying():effect.play()
 
     def stop(self):

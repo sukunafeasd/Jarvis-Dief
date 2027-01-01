@@ -7,16 +7,14 @@ import uuid
 import zipfile
 from pathlib import Path
 
-DOWNLOADS=Path(__file__).resolve().parents[1]/'memory'/'attachments'
+from core.local_data import data_dir
+DOWNLOADS=data_dir('memory/attachments')
 MAX_BYTES=25*1024*1024
 
 
 def ocr_engine():
-    import shutil,os
-    found=shutil.which('tesseract')
-    if found:return found
-    path=Path(os.environ.get('ProgramFiles','C:/Program Files'))/'Tesseract-OCR'/'tesseract.exe'
-    return str(path) if path.is_file() else None
+    from core.ocr import tesseract,windows_languages
+    return 'windows' if windows_languages() else tesseract()
 
 
 def save_download(name,data):
@@ -77,13 +75,9 @@ def extract(path):
         text='\n'.join(f'SLIDE {i+1}\n'+'\n'.join(shape.text for shape in slide.shapes if shape.has_text_frame) for i,slide in enumerate(list(slides)[:300]))
     elif suffix in ('.png','.jpg','.jpeg','.webp','.bmp','.tiff'):
         from PIL import Image
-        import pytesseract
-        engine=ocr_engine()
-        if not engine:raise ValueError('Instale Tesseract OCR com os idiomas português e inglês para ler imagens localmente.')
-        pytesseract.pytesseract.tesseract_cmd=engine
+        from core import ocr
         with Image.open(path) as image:
-            if image.width*image.height>40_000_000:raise ValueError('Imagem acima do limite de pixels.')
-            text=pytesseract.image_to_string(image,lang='por+eng',timeout=30)
+            image.load();text=ocr.read(image)
     else:raise ValueError('Formato não suportado por este leitor: use PDF, DOCX, XLSX, PPTX, texto ou imagem com OCR local instalado.')
     if len(text)>2_000_000:partial=True;text=text[:2_000_000]
     return text,partial

@@ -125,7 +125,7 @@ class CommandDeliveryTests(unittest.IsolatedAsyncioTestCase):
         assistant=owner();queue=asyncio.Queue();await queue.put('ativar modo forja')
         assistant._dashboard=SimpleNamespace(_command_queue=queue)
         assistant._handle_text_command=AsyncMock(side_effect=asyncio.CancelledError())
-        with self.assertRaises(asyncio.CancelledError):await assistant._process_dashboard_commands()
+        with self.assertRaises(asyncio.CancelledError):await assistant._process_dashboard_commands(assistant._dashboard)
         assistant._handle_text_command.assert_awaited_once_with('ativar modo forja',remote=True)
 
 

@@ -12,7 +12,7 @@ export const MATERIAL_PROFILES = Object.freeze({
 });
 export function holographicMaterial(profile = "HOLOGRAPHIC_NEUTRAL") {
   const values = MATERIAL_PROFILES[profile];
-  if (!values) throw Error("Material nao autorizado.");
+  if (!values) throw Error("Material não autorizado.");
   return new THREE.ShaderMaterial({
     vertexShader: vertex,
     transparent: true,

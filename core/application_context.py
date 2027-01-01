@@ -8,7 +8,22 @@ import hashlib
 import json
 
 
-_OBSERVATION_ACTIONS=frozenset(('status','result','inspect','read','list','get_status','describe','context','history'))
+_OBSERVATION_ACTIONS=frozenset(('status','result','inspect','read','list','get_status','describe','context','history',
+    'ver','verificar','ler','proxima','listar','procurar','estado','contas','conversas','historico','esperar','testar','pecas','processos','espaco','arquivo','grandes'))
+# So olham ou mostram: repetir nunca estraga nada.
+_ONLY_LOOKS=frozenset(('olhar','marcar','consulta','weather_report','news_briefing','exame','web_search','document_reader','system_status','recall_memory','planet_knowledge','screen_process','tela'))
+
+_ASKING=re.compile(r'^(?:e |mas |ue |ne )?(?:por ?que|o ?que|qual|como assim|cade|deu certo|conseguiu|foi|funcionou)\b')
+_AGAIN=re.compile(r'\b(?:de novo|outra vez|novamente|repete|repita|refaz|refaca|tenta|tente|mais uma vez|reenvi\w+|(?:um )?novo envio|nao (?:chegou|saiu|foi enviad[ao])|ja conferi)\b')
+_SENDS=re.compile(r'send|submit|publish|pay|enviar|escrever|responder|publicar|comprar|apagar|delete',re.I)
+
+
+def _sends(name,arguments):
+    return bool(_SENDS.search(name+' '+str(arguments.get('action') or arguments.get('operation') or arguments.get('acao') or ''))) and name not in ('agir','arquivos')
+
+
+def _observes(name,arguments):
+    return name in _ONLY_LOOKS or str(arguments.get('action') or arguments.get('operation') or arguments.get('acao') or '') in _OBSERVATION_ACTIONS
 
 
 def normalized(text):
@@ -33,12 +48,19 @@ class ApplicationContext:
     def observe_user(self, text):
         with self._lock:
             self.user_text = str(text)[-2000:]
-            # A follow-up or a partial transcript cannot prove an earlier send failed.
+            # A follow-up or a partial transcript cannot prove an earlier send failed: only the
+            # person asking for it again releases an uncertain one. What is still running stays.
+            said=normalized(text);asking=bool(_ASKING.search(said));again=bool(_AGAIN.search(said))
             self._send_attempts={key:value for key,value in self._send_attempts.items()
-                                 if value.get('uncertain') or value.get('stage')=='in_progress'}
+                                 if value.get('stage')=='in_progress' or value.get('uncertain') and not again}
             self._send_turn_keys.clear()
+            # Cada fala da pessoa e um pedido novo: um clique ou uma consulta que falhou nunca
+            # mais prende a ferramenta pelo resto da sessao. Ficam guardados o trabalho que
+            # ainda corre e, sem um "de novo", o envio que talvez ja tenha saido. Perguntar o
+            # que houve nao e pedir outra vez.
             self._tool_failures={key:value for key,value in self._tool_failures.items()
-                                 if value.get('uncertain') or value.get('references') and value.get('pending')}
+                                 if value.get('references') and (value.get('pending') or value.get('uncertain'))
+                                 or value.get('uncertain') and not again and (asking or value.get('sends'))}
 
     def _tool_key(self,name,arguments):
         return hashlib.sha256((name+'\0'+json.dumps(arguments,sort_keys=True,ensure_ascii=False,default=str)).encode('utf-8')).hexdigest()
@@ -51,7 +73,7 @@ class ApplicationContext:
                 return 'A ultima consulta deixou esta operacao em andamento. Consulte o resultado; nao inicie outra copia.'+reference
             if failure.get('uncertain'):
                 return 'Resultado anterior incerto. Não repita a mesma ação; verifique o estado antes de continuar.'+reference
-            if failure.get('count',0)>=2:
+            if failure.get('count',0)>=(4 if name in _ONLY_LOOKS else 2):
                 return 'Esta chamada já falhou duas vezes no mesmo pedido. Reinspecione, corrija os parâmetros ou explique o impedimento.'
             return ''
 
@@ -74,7 +96,7 @@ class ApplicationContext:
             self._recent_operations.append(operation)
             self._recent_operations=self._recent_operations[-12:]
             key=self._tool_key(name,arguments)
-            observation=arguments.get('action',arguments.get('operation','')) in _OBSERVATION_ACTIONS
+            observation=_observes(name,arguments)
             # Match explicit identities, not a shared turn belonging to another job.
             settled=result.get('state') in ('finished','completed','failed','cancelled','rejected') or result.get('completed') is True
             if observation and references:
@@ -103,7 +125,7 @@ class ApplicationContext:
                 prior=self._tool_failures.get(key,{})
                 self._tool_failures[key]={'count':prior.get('count',0)+1,
                     'uncertain':bool(not observation and (prior.get('uncertain') or outcome=='uncertain')),
-                    'pending':tracked_pending,'tool':name,
+                    'pending':tracked_pending,'tool':name,'sends':_sends(name,arguments),
                     'references':references if not observation else {}}
                 if not observation and result.get('result_tool')=='task_execution' and references.get('job_id'):
                     self._tool_failures[key]['result_tool']='task_execution'

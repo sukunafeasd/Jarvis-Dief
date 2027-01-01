@@ -5,15 +5,24 @@ import sqlite3
 import zipfile
 from contextlib import closing
 from pathlib import Path
+from datetime import datetime
 from core.office_resources import write_new
 from core.resource_jobs import request
 
-ROOT=Path(__file__).resolve().parents[1]
-FILES=('memory/long_term.json','memory/personality.json','memory/conversations.sqlite3','memory/organizer.sqlite3','memory/resources.sqlite3','preferences.json')
+from core.local_data import ROOT
+FILES=('memory/long_term.json','memory/personality.json','memory/conversations.sqlite3','memory/organizer.sqlite3','memory/resources.sqlite3','memory/routines.sqlite3','reminders.json','preferences.json')
 PROFILE_KEYS=('user_name','assistant_name','city','news_interests','news_count','morning_brief_enabled','hud_style','ui_color','reduce_motion','presentation_hold','voice_name')
 
 
-def create(path):
+def default_path():
+    """Documentos/Copias do Jarvis/jarvis-AAAA-MM-DD-HHMM.zip, criando so a pasta."""
+    documents=next((folder for folder in (Path.home()/'Documents',Path.home()/'Documentos',Path.home()) if folder.is_dir()),Path.home())
+    folder=documents/'Copias do Jarvis';folder.mkdir(exist_ok=True)
+    stamp=datetime.now().strftime('%Y-%m-%d-%H%M%S');return folder/('jarvis-'+stamp+'.zip')
+
+
+def create(path=''):
+    path=path or default_path();included=[]
     def save(target):
         import tempfile
         with tempfile.TemporaryDirectory() as folder,zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED) as archive:
@@ -44,9 +53,10 @@ def create(path):
                     data=snapshot.read_bytes()
                 else:data=source.read_bytes();json.loads(data)
                 archive.writestr(name,data);manifest[name]=hashlib.sha256(data).hexdigest()
-            archive.writestr('manifest.json',json.dumps({'format':1,'files':manifest}))
+            included.extend(manifest);archive.writestr('manifest.json',json.dumps({'format':1,'files':manifest}))
     if Path(path).suffix.lower()!='.zip':raise ValueError('Destino deve ser um ZIP novo.')
-    return write_new(path,save)
+    result=write_new(path,save);inspect(result['path'])      # reabre e confere cada hash
+    return {**result,'files':included,'credentials_included':False}
 
 
 def inspect(path):
@@ -80,7 +90,10 @@ def run(p):
     action=p.get('action','status')
     if action=='status':return {'available':True,'includes':list(FILES),'credentials_included':False,'restoration':'pasta separada; nao altera bancos em uso'}
     if action=='inspect':return inspect(p.get('path',''))
-    if action=='create':return request('Salvar backup local','Memoria e registros; sem credenciais.',lambda:create(p.get('path','')))
+    if action=='create':
+        path=str(p.get('path') or default_path())
+        if Path(path).suffix.lower()!='.zip':raise ValueError('O destino precisa ser um arquivo .zip novo.')
+        return request('Salvar cópia de segurança','Memória, tarefas, contatos, rotinas e preferências. Sem senhas nem autorizações.\n\n'+path,lambda:create(path))
     if action=='restore':
         verified=inspect(p.get('path',''));destination=Path(p.get('destination','')).expanduser().resolve()
         if not p.get('destination') or destination.exists():raise ValueError('Informe uma pasta nova para recuperacao.')

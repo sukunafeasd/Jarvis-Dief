@@ -1,4 +1,4 @@
-"""Entrada portatil: elevacao obrigatoria, ambiente isolado e bootstrap existente."""
+"""Entrada portatil: ambiente isolado e bootstrap existente, sem administrador."""
 import os
 import subprocess
 import sys
@@ -21,8 +21,8 @@ def main():
     os.chdir(ROOT)
     from core.app_identity import register_windows_identity
     register_windows_identity()
-    from core.elevation import require_admin
-    if not require_admin():return
+    from core.clean_env import sanitize
+    sanitize()
     executable=prepare()
     windowless=executable.with_name('pythonw.exe')
     if os.name=='nt' and windowless.exists():executable=windowless

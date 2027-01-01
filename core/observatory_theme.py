@@ -14,7 +14,69 @@ ACCENTS={'weather':'#63d9ff','tasks':'#65efbc','calendar':'#ffd58a','gmail':'#ff
          'files':'#7bc5ff','search':'#76e6dd','photo':'#becaff','data':'#8dcaff'}
 
 
+def form_path(rect,form,radius):
+    """Contorno do tema: redondo, chanfrado, entalhado, concavo ou em arco."""
+    path=QPainterPath();x,y,w,h=rect.x(),rect.y(),rect.width(),rect.height();r=min(radius,w/3,h/3)
+    if form in ('facet','notch'):
+        corners=(1,1,1,1) if form=='facet' else (1,0,1,0);a,b,c,d=(r*k for k in corners)
+        path.moveTo(x+a,y);path.lineTo(x+w-b,y);path.lineTo(x+w,y+b);path.lineTo(x+w,y+h-c);path.lineTo(x+w-c,y+h);path.lineTo(x+d,y+h);path.lineTo(x,y+h-d);path.lineTo(x,y+a);path.closeSubpath();return path
+    if form=='tactical':
+        path.moveTo(x+r,y);path.lineTo(x+w-r,y);path.lineTo(x+w-r,y+r);path.lineTo(x+w,y+r);path.lineTo(x+w,y+h-r);path.lineTo(x+w-r,y+h-r);path.lineTo(x+w-r,y+h);path.lineTo(x+r,y+h);path.lineTo(x+r,y+h-r);path.lineTo(x,y+h-r);path.lineTo(x,y+r);path.lineTo(x+r,y+r);path.closeSubpath();return path
+    if form=='luxe':
+        path.moveTo(x+r,y);path.lineTo(x+w-r,y);path.quadTo(x+w-r,y+r,x+w,y+r);path.lineTo(x+w,y+h-r);path.quadTo(x+w-r,y+h-r,x+w-r,y+h);path.lineTo(x+r,y+h);path.quadTo(x+r,y+h-r,x,y+h-r);path.lineTo(x,y+r);path.quadTo(x+r,y+r,x+r,y);path.closeSubpath();return path
+    if form in ('stone','gothic','liquid','capsule'):
+        a,b,c,d={'stone':(.45,1.2,.45,1.2),'gothic':(1.4,1.4,.25,.25),'liquid':(1.7,1.2,1.9,1.1),'capsule':(1.4,.5,1.4,.5)}[form];a,b,c,d=(min(v*r,w/2,h/2) for v in (a,b,c,d))
+        path.moveTo(x+a,y);path.lineTo(x+w-b,y);path.quadTo(x+w,y,x+w,y+b);path.lineTo(x+w,y+h-c);path.quadTo(x+w,y+h,x+w-c,y+h);path.lineTo(x+d,y+h);path.quadTo(x,y+h,x,y+h-d);path.lineTo(x,y+a);path.quadTo(x,y,x+a,y);path.closeSubpath();return path
+    path.addRoundedRect(rect,r,r);return path
+
+
+def themed_plate(width,height,scale=1,accent=None):
+    """Vidro do tema: cor, textura, corte e luz vindos do tema equipado."""
+    from core import themes
+    theme=themes.current();c=theme['colors'];form=theme['form'];light=theme['tone']=='light';radius={'terminal':3,'plate':8,'retro':5,'soft':26,'arcade':16}.get(form,17)
+    scale=min(1.5,scale);image=QPixmap(max(1,round(width*scale)),max(1,round(height*scale)));image.setDevicePixelRatio(scale);image.fill(Qt.GlobalColor.transparent)
+    p=QPainter(image);p.setRenderHint(QPainter.RenderHint.Antialiasing);area=QRectF(6,6,max(1,width-12),max(1,height-12));path=form_path(area,form,radius)
+    def tone(name,alpha=255,other=None,k=0):
+        color=QColor(themes._hex(themes.mix(c[name],c[other],k)) if other else c[name]);color.setAlpha(alpha);return color
+    glass=QLinearGradient(0,0,width*.6,height)
+    for at,color in ((0,tone('surface',246,'accent',.10)),(.35,tone('bg2',247)),(.75,tone('bg',248,'bg2',.6)),(1,tone('surface',246,'accent2',.10))):glass.setColorAt(at,color)
+    p.fillPath(path,glass);p.save();p.setClipPath(path)
+    from PyQt6.QtGui import QRadialGradient
+    for x,y,name,alpha in ((width*.12,0,'accent',34),(width*.95,height,'accent2',30)):
+        glow=QRadialGradient(x,y,max(width,height)*.62);glow.setColorAt(0,tone(name,alpha));glow.setColorAt(1,tone(name,0));p.fillRect(area,glow)
+    line=tone('text',9 if not light else 16);p.setPen(QPen(line,1))
+    if form in ('terminal','retro'):
+        p.setPen(QPen(tone('bg',90) if not light else line,1))
+        for y in range(6,height-6,3):p.drawLine(6,y,width-6,y)
+    elif form in ('ribbon','tactical'):
+        step=12 if form=='ribbon' else 6;p.setPen(QPen(line,step*.5))
+        for x in range(-height,width,step*2):p.drawLine(x,height,x+height,0)
+    elif form in ('notch','arcade'):
+        for x in range(6,width,9 if form=='notch' else 22):p.drawLine(x,6,x,height-6)
+        if form=='arcade':
+            for y in range(6,height,22):p.drawLine(6,y,width-6,y)
+    elif form=='facet':
+        shard=QPainterPath();shard.moveTo(0,0);shard.lineTo(width*.36,0);shard.lineTo(width*.10,height);shard.lineTo(0,height);p.fillPath(shard,tone('text',11));shard=QPainterPath();shard.moveTo(width*.74,0);shard.lineTo(width,0);shard.lineTo(width,height);shard.lineTo(width*.58,height);p.fillPath(shard,tone('text',6))
+    elif form=='plate':
+        for y in range(6,height-6,3):p.setPen(QPen(tone('text',5+(y*7)%6),1));p.drawLine(6,y,width-6,y)
+        if width>120 and height>90:
+            p.setPen(Qt.PenStyle.NoPen)
+            for x,y in ((20,20),(width-20,20),(20,height-20),(width-20,height-20)):p.setBrush(tone('accent',70));p.drawEllipse(QRectF(x-3,y-3,6,6));p.setBrush(tone('text',90));p.drawEllipse(QRectF(x-1.8,y-2.2,2.4,2.4))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+    elif form=='liquid':
+        shine=QLinearGradient(0,0,width,height*.5);shine.setColorAt(0,tone('accent',44));shine.setColorAt(.4,tone('accent',0));shine.setColorAt(.6,tone('accent2',0));shine.setColorAt(1,tone('accent2',44));p.fillRect(area,shine)
+    sheen=QLinearGradient(0,0,0,min(height,130));sheen.setColorAt(0,QColor(255,255,255,150) if light else tone('text',26));sheen.setColorAt(1,QColor(255,255,255,0) if light else tone('text',0));p.fillRect(area,sheen);p.restore()
+    edge=themes.tint(accent) if accent else c['accent']
+    for size,alpha in ((12,9),(8,15),(5,24),(2.4,70)):
+        color=QColor(edge);color.setAlpha(alpha);p.setPen(QPen(color,size));p.drawPath(path)
+    rim=QLinearGradient(0,0,width,height)
+    for at,color in ((0,tone('accent',240)),(.28,tone('accent',70)),(.55,tone('accent2',190)),(.8,tone('accent2',60)),(1,tone('warm',210))):rim.setColorAt(at,color)
+    p.setPen(QPen(rim,1.6));p.drawPath(path);p.setPen(QPen(tone('text',26),1));p.drawPath(form_path(area.adjusted(3,3,-3,-3),form,max(2,radius-3)));p.end();return image
+
+
 def optical_plate(width,height,scale=1,accent='#7ebcff'):
+    from core import themes
+    if themes.installed():return themed_plate(width,height,scale,accent)
     scale=min(1.5,scale)
     image=QPixmap(max(1,round(width*scale)),max(1,round(height*scale)))
     image.setDevicePixelRatio(scale);image.fill(Qt.GlobalColor.transparent)

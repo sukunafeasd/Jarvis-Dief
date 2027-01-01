@@ -89,7 +89,7 @@ def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
     try:
         from PIL import Image
     except ImportError:
-        return "Pillow is not installed. Run: pip install Pillow"
+        return __import__('core.componentes', fromlist=['missing']).missing('imagens')
 
     action = action or "describe"
 
@@ -250,7 +250,7 @@ def _process_pdf(path: Path, action: str, params: dict, speak=None) -> str:
             doc.save(out)
             return f"Convertido para documento Word. Salvo: {out.name}"
         except ImportError:
-            return "python-docx not installed. Run: pip install python-docx"
+            return __import__('core.componentes', fromlist=['missing']).missing('documentos do Word')
 
     return f"Unknown PDF action: '{action}'. Try: summarize, extract_text, info, to_word"
 
@@ -322,27 +322,34 @@ def _process_data(path: Path, file_type: str, action: str,
     try:
         import pandas as pd
     except ImportError:
-        return "pandas not installed. Run: pip install pandas openpyxl"
+        return "O leitor de planilhas não está nesta instalação. Repare o Jarvis em Configurações > Sistema."
 
     action = action or "analyze"
 
     try:
         if file_type == "csv":
-            df = pd.read_csv(path, encoding="utf-8", errors="replace")
+            # Planilhas brasileiras costumam vir com ';' e em Windows-1252.
+            for encoding in ("utf-8-sig", "cp1252"):
+                try:
+                    df = pd.read_csv(path, encoding=encoding, sep=None, engine="python")
+                    break
+                except UnicodeDecodeError:
+                    if encoding == "cp1252":
+                        raise
         else:
             df = pd.read_excel(path)
     except Exception as e:
         return f"Não foi possível ler o arquivo: {e}"
 
     if action == "info":
-        return (f"Rows: {len(df)}, Columns: {len(df.columns)}\n"
-                f"Columns: {', '.join(df.columns.tolist())}\n"
-                f"Size: {_file_size_str(path)}")
+        return (f"Linhas: {len(df)}. Colunas: {len(df.columns)}\n"
+                f"Nomes: {', '.join(map(str, df.columns))}\n"
+                f"Tamanho: {_file_size_str(path)}")
 
     if action == "stats":
         try:
             desc = df.describe(include="all").to_string()
-            return f"Statistics:\n{desc[:2000]}"
+            return f"Estatísticas:\n{desc[:2000]}"
         except Exception as e:
             return f"Falha ao consultar estatísticas: {e}"
 
@@ -382,11 +389,12 @@ def _process_data(path: Path, file_type: str, action: str,
         if not col or col not in df.columns:
             return f"Coluna '{col}' não encontrada. Disponíveis: {', '.join(df.columns)}"
         try:
-            if condition == "equals":     filtered = df[df[col] == value]
+            same = df[col].astype(str).str.strip().str.casefold() == str(value).strip().casefold()
+            if condition == "equals":     filtered = df[same]
             elif condition == "contains": filtered = df[df[col].astype(str).str.contains(str(value), case=False)]
             elif condition == "gt":       filtered = df[df[col] > float(value)]
             elif condition == "lt":       filtered = df[df[col] < float(value)]
-            else:                         filtered = df[df[col] == value]
+            else:                         filtered = df[same]
             out = _output_path(path, "filtered", ".csv")
             filtered.to_csv(out, index=False)
             return f"Filtrado: {len(filtered)} linhas correspondentes. Salvo: {out.name}"
@@ -399,7 +407,11 @@ def _process_data(path: Path, file_type: str, action: str,
         try:
             sorted_df = df.sort_values(col, ascending=asc)
             out = _output_path(path, "sorted", path.suffix)
-            sorted_df.to_csv(out, index=False)
+            if path.suffix.lower() == ".csv":
+                sorted_df.to_csv(out, index=False)
+            else:
+                out = out.with_suffix(".xlsx")
+                sorted_df.to_excel(out, index=False)
             return f"Ordenado por '{col}'. Salvo: {out.name}"
         except Exception as e:
             return f"Falha na ordenação: {e}"
@@ -518,18 +530,12 @@ def _process_code(path: Path, action: str, params: dict, speak=None) -> str:
 def _process_audio(path: Path, action: str, params: dict, speak=None) -> str:
     action = action or "transcribe"
 
+    from core import ffmpeg
     if action == "info":
         try:
-            from pydub import AudioSegment
-            audio    = AudioSegment.from_file(path)
-            duration = len(audio) / 1000
-            mins, secs = divmod(int(duration), 60)
-            return (f"Audio: {mins}m {secs}s, "
-                    f"{audio.channels} ch, "
-                    f"{audio.frame_rate}Hz, "
-                    f"{_file_size_str(path)}")
-        except ImportError:
-            return f"Audio file: {_file_size_str(path)} (install pydub for more info)"
+            data = ffmpeg.info(path)
+            return (f"Áudio: {ffmpeg.clock(data.get('seconds', 0))}, {data.get('audio', '?')}, "
+                    f"{data.get('rate', '?')} Hz, {data.get('channels', '?')}, {_file_size_str(path)}")
         except Exception as e:
             return f"Falha na consulta: {e}"
 
@@ -556,163 +562,75 @@ def _process_audio(path: Path, action: str, params: dict, speak=None) -> str:
             return f"Falha na transcrição: {e}"
 
     if action == "convert":
-        fmt = params.get("format", "mp3").lstrip(".")
+        fmt = re.sub(r"[^a-z0-9]", "", params.get("format", "mp3").lower()) or "mp3"
         try:
-            from pydub import AudioSegment
-            audio = AudioSegment.from_file(path)
-            out   = _output_path(path, "converted", f".{fmt}")
-            audio.export(out, format=fmt)
+            out = _output_path(path, "converted", f".{fmt}")
+            ffmpeg.run("-i", path, "-vn", *(("-q:a", "2") if fmt == "mp3" else ()), out)
+            ffmpeg.output_ready(out)
             return f"Convertido para {fmt.upper()}. Salvo: {out.name}"
-        except ImportError:
-            return "pydub not installed. Run: pip install pydub"
         except Exception as e:
             return f"Falha na conversão: {e}"
 
     if action == "trim":
-        start = float(params.get("start", 0))
-        end   = float(params.get("end",   0))
         try:
-            from pydub import AudioSegment
-            audio   = AudioSegment.from_file(path)
-            end_ms  = int(end * 1000)   if end   else len(audio)
-            trimmed = audio[int(start * 1000):end_ms]
-            out     = _output_path(path, f"trim_{int(start)}s_{int(end)}s")
-            trimmed.export(out, format=path.suffix.lstrip("."))
+            start = max(0.0, float(params.get("start") or 0))
+            end   = float(params.get("end") or 0) or ffmpeg.info(path).get("seconds", 0)
+            if end <= start:
+                return "Falha ao recortar: o fim precisa vir depois do início."
+            out = _output_path(path, f"trim_{int(start)}s_{int(end)}s")
+            ffmpeg.run("-ss", start, "-to", end, "-i", path, "-vn", out)
+            ffmpeg.output_ready(out)
             return f"Áudio recortado ({int(start)}s–{int(end)}s). Salvo: {out.name}"
-        except ImportError:
-            return "pydub not installed."
         except Exception as e:
             return f"Falha ao recortar: {e}"
 
     return f"Unknown audio action: '{action}'. Try: transcribe, info, convert, trim"
 
 def _process_video(path: Path, action: str, params: dict, speak=None) -> str:
+    from core import ffmpeg
     action = action or "info"
 
+    def make(label, suffix, *arguments, done, timeout=1800):
+        out = _output_path(path, label, suffix)
+        ffmpeg.run(*arguments, out, timeout=timeout)
+        ffmpeg.output_ready(out)
+        return done(out)
 
-    def _ffmpeg_available() -> bool:
-        try:
-            subprocess.run(["ffmpeg", "-version"], capture_output=True, timeout=3)
-            return True
-        except Exception:
-            return False
-
-    if action == "info":
-        try:
-            result = subprocess.run(
-                ["ffprobe", "-v", "quiet", "-print_format", "json",
-                 "-show_format", "-show_streams", str(path)],
-                capture_output=True, text=True, timeout=10
-            )
-            data     = json.loads(result.stdout)
-            fmt      = data.get("format", {})
-            duration = float(fmt.get("duration", 0))
-            mins, secs = divmod(int(duration), 60)
-            size     = _file_size_str(path)
-            streams  = data.get("streams", [])
-            video_s  = next((s for s in streams if s["codec_type"] == "video"), {})
-            w        = video_s.get("width", "?")
-            h        = video_s.get("height", "?")
-            fps      = video_s.get("r_frame_rate", "?")
-            return f"Video: {mins}m {secs}s, {w}x{h}, {fps} fps, {size}"
-        except Exception:
-            return f"Video file: {_file_size_str(path)}"
-
-    if action == "extract_audio":
-        if not _ffmpeg_available():
-            return 'ffmpeg não encontrado. Instale-o para extrair o áudio.'
-        out = _output_path(path, "audio", ".mp3")
-        try:
-            subprocess.run(
-                ["ffmpeg", "-i", str(path), "-q:a", "0", "-map", "a", str(out), "-y"],
-                capture_output=True, timeout=300
-            )
-            return f"Áudio extraído. Salvo: {out.name}"
-        except Exception as e:
-            return f"Falha ao extrair áudio: {e}"
-
-    if action == "trim":
-        start = params.get("start", "00:00:00")
-        end   = params.get("end",   "")
-        if not _ffmpeg_available():
-            return 'ffmpeg não encontrado.'
-        out = _output_path(path, f"trim", path.suffix)
-        try:
-            cmd = ["ffmpeg", "-i", str(path), "-ss", str(start)]
-            if end:
-                cmd += ["-to", str(end)]
-            cmd += ["-c", "copy", str(out), "-y"]
-            subprocess.run(cmd, capture_output=True, timeout=600)
-            return f"Trimmed video saved: {out.name}"
-        except Exception as e:
-            return f"Falha ao recortar: {e}"
-
-    if action == "extract_frame":
-        timestamp = params.get("timestamp", "00:00:01")
-        if not _ffmpeg_available():
-            return 'ffmpeg não encontrado.'
-        out = _output_path(path, f"frame_{timestamp.replace(':', '')}", ".jpg")
-        try:
-            subprocess.run(
-                ["ffmpeg", "-i", str(path), "-ss", timestamp,
-                 "-vframes", "1", str(out), "-y"],
-                capture_output=True, timeout=30
-            )
-            return f"Quadro extraído em {timestamp}. Salvo: {out.name}"
-        except Exception as e:
-            return f"Falha ao extrair quadro: {e}"
-
-    if action == "compress":
-        crf = int(params.get("quality", 28))  
-        if not _ffmpeg_available():
-            return 'ffmpeg não encontrado.'
-        out = _output_path(path, f"compressed_crf{crf}", ".mp4")
-        try:
-            subprocess.run(
-                ["ffmpeg", "-i", str(path),
-                 "-c:v", "libx264", "-crf", str(crf),
-                 "-preset", "medium", "-c:a", "copy",
-                 str(out), "-y"],
-                capture_output=True, timeout=1800
-            )
-            before = _file_size_str(path)
-            after  = _file_size_str(out)
-            return f"Comprimido: {before} → {after}. Salvo: {out.name}"
-        except Exception as e:
-            return f"Falha na compressão: {e}"
-
-    if action == "transcribe":
-        if not _ffmpeg_available():
-            return 'ffmpeg não encontrado. Ele é necessário para transcrever vídeos.'
-        tmp_audio = Path(tempfile.mktemp(suffix=".mp3"))
-        try:
-            subprocess.run(
-                ["ffmpeg", "-i", str(path), "-q:a", "0", "-map", "a",
-                 str(tmp_audio), "-y"],
-                capture_output=True, timeout=300
-            )
-            result = _process_audio(tmp_audio, "transcribe", params, speak)
-            return result
-        except Exception as e:
-            return f"Falha na transcrição do vídeo: {e}"
-        finally:
-            if tmp_audio.exists():
-                tmp_audio.unlink()
-
-    if action == "convert":
-        fmt = params.get("format", "mp4").lstrip(".")
-        if not _ffmpeg_available():
-            return 'ffmpeg não encontrado.'
-        out = _output_path(path, "converted", f".{fmt}")
-        try:
-            subprocess.run(
-                ["ffmpeg", "-i", str(path), str(out), "-y"],
-                capture_output=True, timeout=1800
-            )
-            return f"Convertido para {fmt.upper()}. Salvo: {out.name}"
-        except Exception as e:
-            return f"Falha na conversão: {e}"
-
+    try:
+        if action == "info":
+            data = ffmpeg.info(path)
+            return (f"Vídeo: {ffmpeg.clock(data.get('seconds', 0))}, {data.get('width', '?')}x{data.get('height', '?')}, "
+                    f"{data.get('fps', '?')} fps, {_file_size_str(path)}")
+        if action == "extract_audio":
+            return make("audio", ".mp3", "-i", path, "-q:a", "2", "-map", "a:0",
+                        done=lambda out: f"Áudio extraído. Salvo: {out.name}", timeout=600)
+        if action == "trim":
+            limits = ["-ss", str(params.get("start") or "00:00:00")] + (["-to", str(params["end"])] if params.get("end") else [])
+            return make("trim", path.suffix, *limits, "-i", path, "-c", "copy",
+                        done=lambda out: f"Vídeo recortado. Salvo: {out.name}", timeout=600)
+        if action == "extract_frame":
+            at = str(params.get("timestamp") or "00:00:01")
+            return make(f"frame_{re.sub(r'[^0-9]', '', at)}", ".jpg", "-ss", at, "-i", path, "-frames:v", "1", "-q:v", "2",
+                        done=lambda out: f"Quadro extraído em {at}. Salvo: {out.name}", timeout=60)
+        if action == "compress":
+            crf = max(18, min(40, int(params.get("quality", 28))))
+            return make(f"compressed_crf{crf}", ".mp4", "-i", path, "-c:v", "libx264", "-crf", crf, "-preset", "medium", "-c:a", "aac", "-b:a", "128k",
+                        done=lambda out: f"Comprimido: {_file_size_str(path)} → {_file_size_str(out)}. Salvo: {out.name}")
+        if action == "transcribe":
+            with tempfile.TemporaryDirectory() as folder:
+                audio = Path(folder) / "audio.mp3"
+                ffmpeg.run("-i", path, "-vn", "-ac", "1", "-b:a", "64k", audio, timeout=600)
+                text = _process_audio(audio, "transcribe", {**params, "save": False}, speak)
+            if params.get("save", True) and not text.startswith("Falha"):
+                out = _output_path(path, "transcript", ".txt")
+                out.write_text(text, encoding="utf-8")
+                return f"Transcrição salva: {out.name}\n\nPrévia: {text[:300]}"
+            return text
+        if action == "convert":
+            fmt = re.sub(r"[^a-z0-9]", "", params.get("format", "mp4").lower()) or "mp4"
+            return make("converted", f".{fmt}", "-i", path, done=lambda out: f"Convertido para {fmt.upper()}. Salvo: {out.name}")
+    except Exception as e:
+        return f"Falha no vídeo: {e}"
     return f"Unknown video action: '{action}'. Try: info, trim, extract_audio, extract_frame, compress, transcribe, convert"
 
 def _process_archive(path: Path, action: str, params: dict, speak=None) -> str:

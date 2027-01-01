@@ -120,6 +120,10 @@ class AnnotationWindow(QWidget):
                 painter.setBrush(color.lighter(150));painter.setPen(Qt.PenStyle.NoPen);painter.drawEllipse(point,radius,radius)
                 painter.setPen(QPen(color,1.5));painter.setBrush(Qt.BrushStyle.NoBrush)
         text_rect=self.label_rect()
+        if self.text and self.target is None and not self.points:
+            # Uma nota solta precisa ser lida sobre qualquer janela.
+            plate=text_rect.adjusted(-16,-12,16,12)
+            painter.setPen(QPen(color,1.2));painter.setBrush(QColor(3,17,29,238));painter.drawRoundedRect(plate,10,10)
         painter.setFont(self._label_font);painter.setPen(QColor(0,0,0,230))
         painter.drawText(text_rect.translated(1,1),Qt.TextFlag.TextWordWrap,self.text)
         painter.setPen(color.lighter(130));painter.drawText(text_rect,Qt.TextFlag.TextWordWrap,self.text)
@@ -131,8 +135,11 @@ class AnnotationWindow(QWidget):
         if self.target is not None:
             x=self.target.left();y=self.target.bottom()+14
             if y+height>self.height()-12:y=self.target.top()-height-14
-        else:x=self.core.x()-self.x();y=self.core.y()-self.y()-height-14
-        return QRect(max(12,min(x,self.width()-width-12)),max(12,min(y,self.height()-height-12)),width,height)
+        else:
+            # Ao lado do holograma: acima dele ficam os controles do modo.
+            x=self.core.x()-self.x()-width-40;y=self.core.y()-self.y()+(self.core.height()-height)//2
+            if x<28:x=self.core.x()-self.x()+self.core.width()+40
+        return QRect(max(28 if self.target is None else 12,min(x,self.width()-width-12)),max(12,min(y,self.height()-height-12)),width,height)
     def closeEvent(self,event):self.timer.stop();super().closeEvent(event)
 
 

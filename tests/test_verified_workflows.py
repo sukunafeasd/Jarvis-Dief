@@ -99,6 +99,14 @@ class MessagingWorkflows(unittest.TestCase):
             context.observe_user('Já conferi. Faça um novo envio da mensagem de teste.')
             send_message(args,session_memory=context);self.assertEqual(transport.call_count,2)
 
+    def test_only_an_explicit_request_releases_an_uncertain_send(self):
+        for said,count in (('e aí, foi?',1),('o que a Ana respondeu?',1),('não chegou, manda de novo',2),('reenvia pra ela',2),('tenta outra vez',2)):
+            context=ApplicationContext();context.observe_user('manda oi pra Ana');args={'platform':'whatsapp','receiver':'Ana','message_text':'oi'}
+            with self.subTest(said),patch('memory.config_manager.get_plugin_enabled',return_value=True),patch('core.whatsapp_web.transport.call',return_value={'ok':False,'uncertain':True,'stage':'confirmation','error':'Sem confirmação'}) as transport:
+                send_message(args,session_memory=context);context.observe_user(said);send_message(args,session_memory=context);self.assertEqual(transport.call_count,count)
+            other=ApplicationContext();call={'acao':'responder','para':'Ana','texto':'oi'};other.record_tool_result('mensagens',call,{'ok':False,'uncertain':True,'error':'x'});other.observe_user(said)
+            with self.subTest('mensagens: '+said):self.assertEqual(bool(other.tool_retry_check('mensagens',call)),count==1)
+
     def test_other_platform_never_uses_blind_legacy_send(self):
         with patch('actions.send_message._desktop_send') as blind:
             result=json.loads(send_message({'platform':'telegram','receiver':'Contato','message_text':'Texto'}))

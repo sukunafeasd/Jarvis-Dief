@@ -24,6 +24,25 @@ QUEUE_TIMEOUT_SECONDS = 5.
 SEGMENT_TIMEOUT_SECONDS = 90.
 
 
+_clients={}
+
+
+def client():
+    """Uma conexao por laco, mantida aberta: a fala seguinte nao refaz a negociacao."""
+    loop=asyncio.get_running_loop()
+    for other in [key for key in _clients if key.is_closed()]:_clients.pop(other)
+    value=_clients.get(loop)
+    if value is None or getattr(value,'is_closed',False) is True:
+        value=_clients[loop]=httpx.AsyncClient(timeout=httpx.Timeout(SOURCE_TIMEOUT_SECONDS,connect=10),follow_redirects=False,limits=httpx.Limits(max_keepalive_connections=2,keepalive_expiry=240))
+    return value
+
+
+async def warm():
+    """Abre a conexao antes da primeira frase; a voz comeca bem mais cedo."""
+    try:await client().head('https://api.fish.audio/',timeout=6)
+    except Exception:pass
+
+
 def identity():
     return hashlib.sha256(json.dumps({'settings':settings(),'token':integration_tokens.read('fish_audio')},sort_keys=True).encode()).hexdigest()
 
@@ -72,30 +91,31 @@ async def pcm(text):
     config=settings()
     voice=config.get('voice_id') or VOICE_ID
     if not re.fullmatch(r'[a-fA-F0-9]{32}',voice):raise ValueError('ID de voz Fish Audio invalido.')
-    body={'text':text,'reference_id':voice,'format':'pcm','sample_rate':24000,
-          'latency':'normal','chunk_length':300,'normalize':False}
-    async with httpx.AsyncClient(timeout=httpx.Timeout(SOURCE_TIMEOUT_SECONDS,connect=10),follow_redirects=False) as client:
-        async with client.stream('POST',ENDPOINT,headers={'Authorization':'Bearer '+token,'model':config.get('model') or 's2.1-pro-free'},json=body) as response:
-            if response.status_code!=200:
-                raise ValueError('Fish Audio recusou a sintese (HTTP '+str(response.status_code)+'). Confira chave, saldo e acesso a voz.')
-            content_type=response.headers.get('content-type','').lower()
-            if any(kind in content_type for kind in ('json','text/','mpeg','wav','ogg')):
-                raise ValueError('Fish Audio retornou formato diferente de PCM.')
-            buffer=bytearray();total=0;checked=False
-            async for data in response.aiter_bytes():
-                buffer.extend(data);total+=len(data)
-                if total>12*1024*1024:raise ValueError('Audio Fish acima do limite.')
-                if not checked and len(buffer)>=12:
-                    if buffer.startswith((b'RIFF',b'ID3',b'OggS',b'fLaC')):
-                        raise ValueError('Fish Audio retornou um container em vez de PCM.')
-                    checked=True
-                while len(buffer)>=PCM_CHUNK_BYTES:
-                    yield bytes(buffer[:PCM_CHUNK_BYTES]);del buffer[:PCM_CHUNK_BYTES]
-            if len(buffer)%2:raise ValueError('PCM incompleto retornado pelo provedor.')
-            if not checked and buffer.startswith((b'RIFF',b'ID3',b'OggS',b'fLaC')):
-                raise ValueError('Fish Audio retornou um container em vez de PCM.')
-            if buffer:yield bytes(buffer)
-            if not total:raise ValueError('Fish Audio retornou audio vazio.')
+    from core import ajustes
+    pace=ajustes.velocidade()
+    body={'text':text,'reference_id':voice,'format':'pcm','sample_rate':24000,**({'prosody':{'speed':pace}} if pace!=1. else {}),
+          'latency':config.get('latency') if config.get('latency') in ('normal','balanced') else 'balanced','chunk_length':200,'normalize':False}
+    async with client().stream('POST',ENDPOINT,headers={'Authorization':'Bearer '+token,'model':config.get('model') or 's2.1-pro-free'},json=body) as response:
+        if response.status_code!=200:
+            raise ValueError('Fish Audio recusou a sintese (HTTP '+str(response.status_code)+'). Confira chave, saldo e acesso a voz.')
+        content_type=response.headers.get('content-type','').lower()
+        if any(kind in content_type for kind in ('json','text/','mpeg','wav','ogg')):
+            raise ValueError('Fish Audio retornou formato diferente de PCM.')
+        buffer=bytearray();total=0;checked=False
+        async for data in response.aiter_bytes():
+            buffer.extend(data);total+=len(data)
+            if total>12*1024*1024:raise ValueError('Audio Fish acima do limite.')
+            if not checked and len(buffer)>=12:
+                if buffer.startswith((b'RIFF',b'ID3',b'OggS',b'fLaC')):
+                    raise ValueError('Fish Audio retornou um container em vez de PCM.')
+                checked=True
+            while len(buffer)>=PCM_CHUNK_BYTES:
+                yield bytes(buffer[:PCM_CHUNK_BYTES]);del buffer[:PCM_CHUNK_BYTES]
+        if len(buffer)%2:raise ValueError('PCM incompleto retornado pelo provedor.')
+        if not checked and buffer.startswith((b'RIFF',b'ID3',b'OggS',b'fLaC')):
+            raise ValueError('Fish Audio retornou um container em vez de PCM.')
+        if buffer:yield bytes(buffer)
+        if not total:raise ValueError('Fish Audio retornou audio vazio.')
 
 
 def verify(values=None):
@@ -104,6 +124,7 @@ def verify(values=None):
         count=0
         async for data in pcm('Bem-vindo, senhor.'):
             count+=len(data)
+        await client().aclose()
         return count
     count=asyncio.run(test())
     if count:VERIFIED=identity()
@@ -168,6 +189,9 @@ class FishVoiceSession:
         if self._streaming and not self._flush and not self._started_text:
             opening=next((end for end in ends if end>=12),None)
             if opening is not None:return opening
+            # A primeira oracao ja vira som; esperar a frase inteira atrasava a resposta.
+            clause=next((m.end() for m in re.finditer(r'[,;:](?=\s)|\s[—–](?=\s)',self.buffer) if m.end()>=26),None)
+            if clause is not None:return clause
         if suitable:return suitable[-1]
         if self._flush or len(self.buffer)>=MAX_SEGMENT_CHARS:
             if ends:return ends[-1]

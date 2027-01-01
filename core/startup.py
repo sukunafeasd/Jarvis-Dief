@@ -11,19 +11,28 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parents[1]
 
 
-def visual_motion_reduced():
-    root=Path(sys.executable).parent if getattr(sys,'frozen',False) else BASE
-    try:
+def visual_motion_reduced(managed_root=None):
+    """Preferencia salva no perfil local; nunca atrasa nem impede a entrada."""
+    if managed_root is not None:
+        candidates=[Path(managed_root)/'data/api_keys.json',Path(managed_root)/'data/config/api_keys.json']
+    else:
         from memory.config_manager import CONFIG_FILE,prepare_storage
-        if root==Path(__file__).resolve().parents[1]:prepare_storage()
-        path=CONFIG_FILE if root==Path(__file__).resolve().parents[1] else root/'config/api_keys.json'
-        config=json.loads(path.read_text(encoding='utf-8'))
+        try:prepare_storage()
+        except OSError:pass
+        candidates=[CONFIG_FILE]
+    for path in candidates:
+        try:config=json.loads(path.read_text(encoding='utf-8'))
+        except (OSError,ValueError):continue
         return isinstance(config,dict) and bool(config.get('reduce_motion',False))
-    except (OSError,ValueError):return False
+    return False
 
 
 def missing_dependencies():
     from pip._vendor.packaging.requirements import Requirement
+    from core import componentes
+    from core.motor_pacotes import essential, name_of
+    # Enquanto as ferramentas terminam de chegar, so o essencial e exigido.
+    only = None if componentes.complete() else essential(BASE) or None
     missing = []
     for line in (BASE / 'requirements.txt').read_text(encoding='utf-8').splitlines():
         text = line.split('#', 1)[0].strip()
@@ -33,6 +42,8 @@ def missing_dependencies():
         if requirement.url:
             raise ValueError('Dependencia externa por URL nao autorizada no bootstrap.')
         if requirement.marker and not requirement.marker.evaluate():
+            continue
+        if only is not None and name_of(requirement.name) not in only:
             continue
         try:
             installed=importlib.metadata.version(requirement.name)
@@ -80,10 +91,8 @@ def check_startup(progress, stop, install=True, verify_connections=True):
     progress('Arquivos', 'Arquivos essenciais disponíveis' if not absent else 'Arquivos essenciais ausentes', 'ok' if not absent else 'error')
     if absent or stop.is_set():
         return False
-    for name in ('config', 'memory'):
-        (BASE / name).mkdir(exist_ok=True)
-    from core.factory_defaults import initialize
-    initialize(BASE)
+    from core.factory_defaults import initialize_profile
+    initialize_profile()
     try:
         import sounddevice
         devices = sounddevice.query_devices()
@@ -132,50 +141,42 @@ def check_connections(progress, stop, verify_remote=True):
 
 
 def bootstrap():
+    """Entrada de quem executa pelo codigo-fonte; o EXE usa desktop_launcher."""
     import tkinter as tk
-    root = tk.Tk(); root.title('DIEF JARVIS · Inicialização')
     from core.app_identity import brand_tk_window
-    brand_tk_window(root)
-    root.overrideredirect(True)
-    root.configure(bg='#050d12'); root.resizable(False, False)
-    width, height = 840, 580
-    root.geometry(f'{width}x{height}+{max(0,(root.winfo_screenwidth()-width)//2)}+{max(0,(root.winfo_screenheight()-height)//2)}')
-    from core.fui_bootstrap import BootstrapSurface
-    surface=BootstrapSurface(root,width,height,reduced=visual_motion_reduced())
-    canvas=surface.canvas;notice=surface.notice
-    events = queue.Queue(); stop = threading.Event(); result = {'ready':False}
-    started=time.monotonic();closed=False;done=False;after_id=None
+    from core.entry_surface import EntrySurface
+    root=tk.Tk();root.title('DIEF JARVIS');brand_tk_window(root)
+    root.overrideredirect(True);root.configure(bg='#020912')
+    from core.release_identity import VERSION
+    surface=EntrySurface(root,reduced=visual_motion_reduced(),version=VERSION)
+    root.geometry(f'{surface.width}x{surface.height}+{max(0,(root.winfo_screenwidth()-surface.width)//2)}+{max(0,(root.winfo_screenheight()-surface.height)//2)}')
+    surface.set_versions(current=VERSION,channel='Código-fonte');surface.set_step('version','ok')
+    events=queue.Queue();stop=threading.Event();result={'ready':False};started=time.monotonic();closed=False
     def worker():
-        try:
-            ok = check_startup(lambda *entry:events.put(entry), stop)
+        try:ok=check_startup(lambda *entry:events.put(entry),stop)
         except Exception as error:
-            events.put(('Dependências',f'Inicialização interrompida ({type(error).__name__})','error'))
-            ok = False
+            events.put(('Dependências',f'Inicialização interrompida ({type(error).__name__})','error'));ok=False
         events.put(('_done',ok,''))
     def close():
         nonlocal closed
         if closed:return
-        closed=True
-        if after_id is not None:root.after_cancel(after_id)
-        stop.set(); root.destroy()
-    canvas.tag_bind('close','<Button-1>',lambda event:close())
-    root.bind('<Escape>',lambda event:close())
-    root.protocol('WM_DELETE_WINDOW',close)
+        closed=True;stop.set();root.destroy()
+    def start():
+        surface.set_actions([]);surface.set_progress(None)
+        threading.Thread(target=worker,daemon=True,name='JarvisPreflight').start()
+    surface.on_close=close;root.bind('<Escape>',lambda _:close());root.protocol('WM_DELETE_WINDOW',close)
     def tick():
-        nonlocal done,after_id
         if closed:return
-        if not surface.motion_reduced and root.state()!='iconic' and root.winfo_ismapped():surface.animate(time.monotonic()-started)
+        surface.animate(time.monotonic()-started)
         while not events.empty():
-            name,text,state = events.get_nowait()
-            if name == '_done':
-                result['ready'] = text
-                done=True
-                notice.configure(text='Ambiente verificado · abrindo holograma' if text else 'Não foi possível iniciar. Feche e tente novamente.',fg='#dce8ed' if text else '#e8a67e')
-                if text:
-                    root.after(600,close)
-                continue
-            if not done:surface.update_status(name,text,state)
-        after_id=root.after(60,tick)
-    threading.Thread(target=worker,daemon=True,name='JarvisPreflight').start()
-    tick(); root.mainloop()
+            name,text,state=events.get_nowait()
+            if name!='_done':
+                surface.report('Conexões' if name in {'Gmail','WhatsApp'} else name,text,state);continue
+            surface.clear_progress()
+            if text:
+                result['ready']=True;surface.set_step('open','ok')
+                surface.set_stage('Ambiente verificado','Abrindo o núcleo.','ok');root.after(500,close)
+            else:surface.set_actions([('Tentar novamente',start,'primary'),('Fechar',close,'secondary')])
+        root.after(33,tick)
+    start();tick();root.mainloop()
     return result['ready']

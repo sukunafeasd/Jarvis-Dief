@@ -17,7 +17,7 @@ function updateCameraFocus(active){
 }
 function captionText(){const duration=Math.max(.35,spoken.split(/\s+/).length*.32);return spoken.slice(0,Math.min(spoken.length,Math.floor((audioElapsed-captionStart)/duration*spoken.length)+1));}
 const fields=[['cpu_percent','CPU',/cpu|processador/i,'%'],['memory_percent','Memoria',/mem[oó]ria|ram/i,'%'],['disk_percent','Disco',/disco|armazenamento/i,'%'],['process_count','Processos',/processos/i,''],['connection_count','Conexoes',/conex[oõ]es|rede/i,'']];
-const stages={telemetry:'Recursos do computador',defender:'Microsoft Defender',threats:'Deteccoes ativas',firewall:'Firewall',services:'Servicos',startup:'Inicializacao',events:'Eventos criticos',complete:'Consultas concluidas'};
+const stages={telemetry:'Recursos do computador',defender:'Microsoft Defender',threats:'Detecções ativas',firewall:'Firewall',services:'Serviços',startup:'Inicialização',events:'Eventos críticos',complete:'Consultas concluidas'};
 
 function line(label,value,kind=''){
   const row=document.createElement('div');row.className='ultron-reading '+kind+(String(value).length>16?' detailed':'');
@@ -38,19 +38,19 @@ function render(){
   }
   if(revealed.has('protection'))for(const item of (data.findings||[]).filter(f=>['defender','firewall','threats'].includes(f.id))){
     const detail=item.detail;
-    let value='Consulta indisponivel';
-    if(detail&&typeof detail==='object')value=item.id==='defender'?(detail.enabled&&detail.realtime?'Protecao em tempo real ativa':'Protecao indisponivel'):item.id==='firewall'?`${detail.enabled}/${detail.count} perfis ativos`:`${detail.active} deteccoes ativas`;
+    let value='Consulta indisponível';
+    if(detail&&typeof detail==='object')value=item.id==='defender'?(detail.enabled&&detail.realtime?'Proteção em tempo real ativa':'Proteção indisponível'):item.id==='firewall'?`${detail.enabled}/${detail.count} perfis ativos`:`${detail.active} deteccoes ativas`;
     hud.append(line(item.title,value,item.severity));
   }
   if(revealed.has('vault')){
     hud.append(line('Cofre',`${data.vault_count||0} copias`));
     for(const backup of (data.vault||[]).slice(0,3))hud.append(line(new Date(backup.created_at).toLocaleDateString('pt-BR'),`${backup.file_count} arquivos`));
   }
-  if(revealed.has('simulation'))hud.append(line('Simulacoes isoladas',String(data.simulation_count||0)));
+  if(revealed.has('simulation'))hud.append(line('Simulações isoladas',String(data.simulation_count||0)));
   if(revealed.has('findings'))for(const item of (data.findings||[]).filter(f=>f.severity!=='info').slice(0,3))hud.append(line(item.title,typeof item.detail==='string'?item.detail:'Observacao real; consulte o Jarvis',item.severity));
   if(spoken&&!cancelled){captionNode=document.createElement('p');captionNode.textContent=captionText();hud.append(captionNode);}else captionNode=null;
   if(state.confirmation_pending){const pending=document.createElement('small');pending.textContent='Aguardando sua resposta ao Jarvis';hud.append(pending);}
-  if(revealed.has('operations'))for(const operation of (state.operations||[]).slice(-2))hud.append(line('Operacao do Windows',({running:'Em andamento',pending:'Aguardando',completed:'Comando concluido',failed:'Falha informada',uncertain:'Estado incerto'})[operation.state]||operation.state||'Sem conclusao confirmada'));
+  if(revealed.has('operations'))for(const operation of (state.operations||[]).slice(-2))hud.append(line('Operação do Windows',({running:'Em andamento',pending:'Aguardando',completed:'Comando concluido',failed:'Falha informada',uncertain:'Estado incerto'})[operation.state]||operation.state||'Sem conclusão confirmada'));
 }
 window.ultronHost=value=>{environment={...environment,...value};hud.dataset.motion=environment.motion||'full';world?.host(environment);render();};
 window.updateUltron=value=>{
@@ -84,5 +84,5 @@ try{
   world=new UltronWorld(canvas,{embedded:true});world.host(environment);await world.init();
   window.updateUltron(payload);window.ultronDiagnostics=()=>({...world.diagnostics(),embedded:true,staging:environment.staging,revealed:[...revealed]});
   dispatchEvent(new Event('ultron-ready'));
-}catch(error){canvas.hidden=true;hud.hidden=true;document.body.dataset.ultronError='render-unavailable';console.error('ULTRON visual indisponivel',error);}
+}catch(error){canvas.hidden=true;hud.hidden=true;document.body.dataset.ultronError='render-unavailable';console.error('ULTRON visual indisponível',error);}
 addEventListener('pagehide',()=>world?.dispose());

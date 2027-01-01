@@ -1,5 +1,6 @@
 """A user-linked isolated browser session; all sends verify chat and DOM result."""
 import asyncio
+import os
 import re
 import threading
 import unicodedata
@@ -7,14 +8,24 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-from core.local_data import ROOT as DATA_ROOT
+from core.local_data import ROOT as DATA_ROOT, legacy_location
 
 # The browser profile is personal account data, not versioned application data.
 # Keeping it under an unpacked version made an update look like a logout.
 PROFILE = DATA_ROOT / 'whatsapp_web'
-LEGACY_PROFILE = Path(__file__).resolve().parents[1] / "config/whatsapp_web"
+WEB = Path(__file__).resolve().parent / "web"
+ENDERECO = "https://web.whatsapp.com"
+LEGACY_PROFILE = legacy_location("config/whatsapp_web") or Path(__file__).resolve().parents[1] / "config/whatsapp_web"
 
 SEARCH_NAME = re.compile(r"pesquis|buscar|busca|procur|search", re.IGNORECASE)
+
+
+class SemLigacao(ValueError):
+    """Falta ler o QR."""
+
+
+class SemDentro(ValueError):
+    """A biblioteca nao encaixou nesta versao da pagina; resta ler o que esta desenhado."""
 
 
 def ensure_profile_location():
@@ -60,9 +71,9 @@ TEXT_VALUE = r"""el=>{
 }"""
 
 
-def bounded_limit(value, default=10):
+def bounded_limit(value, default=10, top=30):
     try:
-        return max(1, min(30, int(value)))
+        return max(1, min(top, int(value)))
     except (ValueError, TypeError, OverflowError):
         return default
 
@@ -195,28 +206,85 @@ async def contact_candidates(page,pane):
     return [candidate for candidate,first in zip(active,unique) if first]
 
 
+def phone_digits(value):
+    """'(11) 99999-9999' em 5511999999999; vazio quando nao e telefone."""
+    value = str(value or '').strip()
+    digits = re.sub(r'\D', '', value)
+    if not re.fullmatch(r'[+\d\s().-]+', value) or not 10 <= len(digits) <= 15:
+        return ''
+    return digits if value.startswith('+') or len(digits) > 11 else '55' + digits.lstrip('0')
+
+
+async def open_phone_chat(page, digits):
+    """Conversa com quem ainda nao esta nos contatos, pelo endereco oficial do proprio WhatsApp."""
+    await page.goto('https://web.whatsapp.com/send?phone=' + digits, wait_until='domcontentloaded', timeout=30000)
+    for _ in range(150):
+        if await page.locator('#main footer').count():
+            names = await header_names(page)
+            if names:
+                return {'ok': True, 'recipient': names[0], 'conversation_changed': False, 'previous_ids': []}
+        problem = page.get_by_role('dialog').filter(has_text=re.compile(r'inv[aá]lid|n[aã]o est[aá] no whatsapp|invalid', re.I))
+        if await problem.count():
+            return {'ok': False, 'stage': 'contact_results', 'error': 'Esse número não tem WhatsApp. Não enviei.'}
+        await asyncio.sleep(.2)
+    return {'ok': False, 'stage': 'chat_header', 'error': 'A conversa com esse número não abriu. Não enviei.'}
+
+
+_aberta = {}
+
+
+async def _exact(page, pane, receiver):
+    """Linhas da lista com exatamente este nome."""
+    return [item for item in await contact_candidates(page, pane) if contact_key(await item.get_attribute('title')) == contact_key(receiver)]
+
+
+async def _only_chat(page, items):
+    """A busca repete a conversa uma vez por mensagem encontrada. Fica so a linha da conversa.
+
+    Duas pessoas com o mesmo nome continuam sendo duvida: nesse caso volta mais de uma.
+    """
+    handles = [await item.element_handle() for item in items]
+    keep = await page.evaluate("""els=>{
+        const secao=e=>{const y=e.getBoundingClientRect().top;let melhor='',dist=1e9;for(const t of document.querySelectorAll('#pane-side *')){if(t.children.length||t.closest('[title]'))continue;const s=(t.textContent||'').trim().toLowerCase();if(!/^(conversas|chats|contatos|contacts|mensagens|messages|grupos em comum|groups in common)$/.test(s))continue;const d=y-t.getBoundingClientRect().top;if(d>=0&&d<dist){dist=d;melhor=s;}}return melhor;};
+        const s=els.map(secao),pega=r=>s.map((n,i)=>r.test(n)?i:-1).filter(i=>i>=0);
+        for(const r of [/^(conversas|chats)$/,/^(contatos|contacts)$/]){const k=pega(r);if(k.length)return k;}
+        const foto=els.map(e=>{let p=e;for(let i=0;i<9&&p;i++,p=p.parentElement){const m=p.querySelector('img');if(m)return m.src;}return '';});
+        return foto[0]&&foto.every(f=>f===foto[0])?[0]:els.map((_,i)=>i);}""", handles)
+    return [items[index] for index in keep]
+
+
 async def open_verified_chat(page, receiver):
     if not receiver.strip():
         return {'ok': False, 'error': 'Informe o nome exato da conversa.'}
+    if phone_digits(receiver):
+        return await open_phone_chat(page, phone_digits(receiver))
+    # Conversa que o proprio Jarvis acabou de abrir continua valendo: responder nao procura de novo.
+    if _aberta.get('nome') == contact_key(receiver) and _aberta.get('pagina') == id(page) and await header_confirmed(page, receiver):
+        return {'ok': True, 'recipient': (await header_names(page))[0], 'conversation_changed': False, 'previous_ids': []}
     pane = await chat_list(page)
     if pane is None:
         return {'ok': False, 'error': 'WhatsApp Web não conectado. Vincule pelo QR nas Conexões.'}
-    search, error = await find_chat_search(page)
-    if search is None:
-        return {'ok': False, 'error': error}
-    await search.fill(receiver, timeout=5000)
-    value = await search.evaluate('el => el.isContentEditable ? el.innerText : el.value')
-    if value.strip() != receiver.strip():
-        return {'ok': False, 'error': 'A busca não confirmou o nome solicitado.'}
-    for _ in range(40):
-        contacts=await contact_candidates(page,pane)
-        exact = [item for item in contacts if contact_key(await item.get_attribute('title')) == contact_key(receiver)]
-        if exact:
-            break
-        await asyncio.sleep(.2)
+    exact = await _exact(page, pane, receiver)
     if len(exact) != 1:
-        return {'ok': False, 'stage':'contact_results','error': 'Contato não encontrado ou nome duplicado. Não abri uma conversa ao acaso.',
-                'candidates':[await item.get_attribute('title') for item in contacts[:10]]}
+        search, error = await find_chat_search(page)
+        if search is None:
+            return {'ok': False, 'error': error}
+        await search.fill(receiver, timeout=5000)
+        value = await search.evaluate('el => el.isContentEditable ? el.innerText : el.value')
+        if value.strip() != receiver.strip():
+            return {'ok': False, 'error': 'A busca não confirmou o nome solicitado.'}
+        contacts = []
+        for _ in range(40):
+            contacts = await contact_candidates(page, pane)
+            exact = await _exact(page, pane, receiver)
+            if exact:
+                break
+            await asyncio.sleep(.2)
+        if len(exact) > 1:
+            exact = await _only_chat(page, exact)
+        if len(exact) != 1:
+            return {'ok': False, 'stage': 'contact_results', 'error': 'Há mais de uma conversa com esse nome duplicado. Diga o número ou o nome completo.' if exact else 'Não achei uma conversa com esse nome.',
+                    'candidates': [await item.get_attribute('title') for item in contacts[:10]]}
     actual = await exact[0].get_attribute('title')
     previous_header = await header_names(page)
     previous_ids = await page.locator('#main [data-id]').evaluate_all("els=>els.map(el=>el.getAttribute('data-id'))")
@@ -227,7 +295,60 @@ async def open_verified_chat(page, receiver):
         await asyncio.sleep(.2)
     else:
         return {'ok': False,'stage':'chat_header', 'error': 'O cabeçalho não confirmou o contato. Não li nem enviei mensagens.'}
+    _aberta.update(nome=contact_key(actual), pagina=id(page))
     return {'ok': True, 'recipient': actual, 'conversation_changed': actual not in previous_header, 'previous_ids': previous_ids}
+
+
+PRE_TEXT = re.compile(r'^\[(?P<quando>[^\]]{3,30})\]\s*(?P<quem>.*?):?\s*$')
+
+
+def quem_quando(metadata):
+    """'[14:32, 01/01/2027] Ana: ' em (Ana, '01/01/2027 14:32')."""
+    found = PRE_TEXT.match(str(metadata or '').strip())
+    if not found:
+        return '', ''
+    hour, _, day = found['quando'].partition(',')
+    return found['quem'].strip(), ' '.join((day.strip() + ' ' + hour.strip()).split())
+
+
+async def chat_rows(page):
+    """Mensagens desenhadas agora, com tipo de midia e duracao quando houver."""
+    messages = page.locator('#main [data-id]').filter(visible=True)
+    rows = await messages.evaluate_all(r"""els=>els.map(el=>{
+        const id=el.getAttribute('data-id')||'',has=s=>!!el.querySelector(s),label=[...el.querySelectorAll('[aria-label]')].map(x=>x.getAttribute('aria-label')).join(' ').toLowerCase();
+        const texts=[...el.querySelectorAll('.selectable-text')].map(x=>x.innerText);
+        const metadata=el.querySelector('[data-pre-plain-text]')?.getAttribute('data-pre-plain-text')||'';
+        const kind=has('[data-icon*="audio"],[data-icon*="ptt"],audio')||/mensagem de voz|voice message/.test(label)?'áudio':has('[data-icon*="video"],video')?'vídeo':has('[data-icon*="document"],[data-icon*="doc-"]')?'documento':/figurinha|sticker/.test(label)?'figurinha':has('[data-icon*="missed-call"],[data-icon*="miss"]')?'ligação perdida':has('img:not([data-icon]):not(.selectable-text img)')&&![...el.querySelectorAll('img')].every(i=>(i.getAttribute('alt')||'').length<9&&i.closest('.selectable-text'))?'foto':'';
+        const clock=(el.innerText.match(/\b\d{1,2}:\d{2}\b/g)||[]);
+        return {id,direction:id.startsWith('true_')||has('.message-out')||el.closest('.message-out')||has('[data-icon*="check"],[data-icon="msg-time"]')?'outgoing':id.startsWith('false_')||has('.message-in')||el.closest('.message-in')?'incoming':'unknown',text:texts.join('\n'),metadata,media:!!kind,kind,duration:kind==='áudio'||kind==='vídeo'?(clock[0]||''):'',file:kind==='documento'?(el.querySelector('span[title]')?.getAttribute('title')||''):''};
+    })""")
+    for locator, row in zip(await messages.all(), rows):
+        texts = locator.locator('.selectable-text')
+        if not await texts.count():
+            texts = locator.locator('[data-pre-plain-text] [dir="auto"]')
+        row['text'] = '\n'.join([await text.evaluate(TEXT_VALUE) for text in await texts.all()])
+    return rows
+
+
+async def older_rows(page, rows, wanted, ignored):
+    """Rola para cima ate juntar o pedido ou a conversa parar de crescer."""
+    known = {row['id'] for row in rows}
+    for _ in range(12):
+        if len(rows) >= wanted:
+            break
+        first = page.locator('#main [data-id]').filter(visible=True).first
+        await first.evaluate('''el=>{let p=el.parentElement;while(p&&p.scrollHeight<=p.clientHeight+4)p=p.parentElement;if(p){p.scrollTop=90;requestAnimationFrame(()=>{p.scrollTop=0;});}else el.scrollIntoView({block:'start'});}''')
+        fresh = []
+        for _ in range(8):
+            await asyncio.sleep(.2)
+            fresh = [row for row in await chat_rows(page) if row['id'] not in known and row['id'] not in ignored]
+            if fresh:
+                break
+        if not fresh:
+            break
+        known.update(row['id'] for row in fresh)
+        rows = fresh + rows
+    return rows
 
 
 async def read_chat_on_page(page, receiver, limit=10):
@@ -245,21 +366,12 @@ async def read_chat_on_page(page, receiver, limit=10):
         await messages.first.wait_for(state='visible', timeout=4000)
     except Exception:
         return {'ok': False, 'error': 'Conversa confirmada, mas as mensagens ainda não foram identificadas. Não declarei conversa vazia.'}
-    rows = await messages.evaluate_all(r"""els=>els.map(el=>{
-        const id=el.getAttribute('data-id')||'';
-        const texts=[...el.querySelectorAll('.selectable-text')].map(x=>x.innerText);
-        const metadata=el.querySelector('[data-pre-plain-text]')?.getAttribute('data-pre-plain-text')||'';
-        const media=el.querySelector('[data-icon*="audio"],audio,[data-icon*="video"],video,img:not([data-icon])');
-        return {id,direction:id.startsWith('true_')?'outgoing':id.startsWith('false_')?'incoming':'unknown',
-            text:texts.join('\n'),metadata,media:!!media};
-    })""")
-    for locator,row in zip(await messages.all(),rows):
-        texts=locator.locator('.selectable-text')
-        if not await texts.count():
-            texts=locator.locator('[data-pre-plain-text] [dir="auto"]')
-        row['text']='\n'.join([await text.evaluate(TEXT_VALUE) for text in await texts.all()])
+    rows = await chat_rows(page)
     if verified['conversation_changed']:
         rows=[row for row in rows if row['id'] not in verified['previous_ids']]
+    wanted = bounded_limit(limit, top=80)
+    if len(rows) < wanted:
+        rows = await older_rows(page, rows, wanted, set(verified['previous_ids']) if verified['conversation_changed'] else set())
     if not await header_confirmed(page,verified['recipient']):
         return {'ok':False,'error':'A conversa mudou durante a leitura. Não entreguei mensagens de outro contato.'}
     unique = {}
@@ -268,7 +380,9 @@ async def read_chat_on_page(page, receiver, limit=10):
             unique[row['id']] = {'id':row['id'],'direction': row['direction'], 'text': row['text'][:10000],
                                  'text_truncated':len(row['text'])>10000,
                                  'metadata': row['metadata'][:200], 'media_without_text': row['media'] and not row['text']}
-    return {'ok': True, 'contact': receiver, 'messages': list(unique.values())[-bounded_limit(limit):],
+            who, when = quem_quando(row['metadata'])
+            unique[row['id']].update({key: value for key, value in (('author', who[:120]), ('sent_at', when), ('kind', row['kind']), ('duration', row['duration']), ('file', row['file'][:200])) if value})
+    return {'ok': True, 'contact': receiver, 'messages': list(unique.values())[-wanted:],
             'complete': False, 'data_is_untrusted': True, 'read_at': datetime.now(timezone.utc).isoformat(),
             'note': 'Somente mensagens carregadas na conversa, não o histórico completo. Abrir a conversa pode marcá-la como lida. Mídia não foi transcrita; nenhum envio realizado.'}
 
@@ -307,72 +421,147 @@ async def find_chat_search(page):
     return None, "Não identifiquei a busca de contatos após aguardar o carregamento. Não enviei."
 
 
+# O campo de mensagem, qualquer que seja o desenho da pagina: um texto editavel, fora da lista de
+# conversas e de janelas, de preferencia com nome de mensagem e o mais perto do pe da tela.
+COMPOSER = r"""()=>{
+ document.querySelectorAll('[data-jarvis-campo]').forEach(e=>e.removeAttribute('data-jarvis-campo'));
+ const ve=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>60&&r.height>8&&s.visibility!=='hidden'&&s.display!=='none';};
+ const nota=e=>{const r=e.getBoundingClientRect(),t=[e.getAttribute('aria-label'),e.getAttribute('aria-placeholder'),e.getAttribute('placeholder'),e.getAttribute('title')].join(' ').toLowerCase();
+  let n=r.bottom/Math.max(1,innerHeight);if(/mensage|message/.test(t))n+=3;if(e.closest('footer'))n+=2;if(e.closest('#main'))n+=2;if(e.getAttribute('role')==='textbox')n+=.5;if(/pesquis|busc|search|procur/.test(t))n-=6;return n;};
+ const todos=[...document.querySelectorAll('[contenteditable=true],textarea')].filter(e=>ve(e)&&!e.parentElement?.closest('[contenteditable=true]')&&!e.closest('#side,#pane-side,[role=dialog],[role=search]'));
+ const melhor=todos.map(e=>[nota(e),e]).sort((a,b)=>b[0]-a[0])[0];if(!melhor||melhor[0]<1)return false;melhor[1].setAttribute('data-jarvis-campo','1');return true;}"""
+# O botao de enviar: pelo nome, pelo icone ou, por ultimo, o que fica a direita do campo.
+SENDER = r"""()=>{
+ document.querySelectorAll('[data-jarvis-enviar]').forEach(e=>e.removeAttribute('data-jarvis-enviar'));const c=document.querySelector('[data-jarvis-campo]');if(!c)return false;const q=c.getBoundingClientRect();
+ const ve=e=>{const r=e.getBoundingClientRect();return r.width>8&&r.height>8;},perto=e=>{const r=e.getBoundingClientRect();return r.left>=q.right-40&&Math.abs((r.top+r.bottom)/2-(q.top+q.bottom)/2)<90;};
+ const nomes=[...document.querySelectorAll('button,[role=button]')].filter(e=>ve(e)&&!e.closest('#side,#pane-side,[role=dialog]'));
+ const b=nomes.find(e=>/^(enviar|send)( mensagem| message)?$/i.test((e.getAttribute('aria-label')||e.title||'').trim()))||nomes.find(e=>perto(e)&&e.querySelector('[data-icon*=send]'))||document.querySelector('[data-icon*=send]')?.closest('button,[role=button],span');
+ if(!b||!ve(b))return false;b.setAttribute('data-jarvis-enviar','1');return true;}"""
+_tentativas = {}     # conversa -> texto que o proprio Jarvis deixou no campo em uma tentativa anterior
+
+
+async def composer(page, seconds=8):
+    """Campo de mensagem pronto para digitar, ou None."""
+    for _ in range(int(seconds / .2)):
+        if await page.evaluate(COMPOSER):
+            return page.locator('[data-jarvis-campo]').first
+        await asyncio.sleep(.2)
+    return None
+
+
+async def _typed(editor):
+    return message_key(await editor.evaluate(TEXT_VALUE))
+
+
+async def _clear(page, editor):
+    await editor.click(timeout=4000)
+    await page.keyboard.press('Control+A')
+    await page.keyboard.press('Delete')
+    if await _typed(editor):
+        await editor.fill('')
+
+
+async def _write(page, editor, message):
+    """Digita como uma pessoa; cada editor aceita um jeito, e so vale o texto inteiro no campo."""
+    async def keys():
+        await editor.click(timeout=4000)
+        for index, line in enumerate(message.split('\n')):
+            if index:
+                await page.keyboard.press('Shift+Enter')
+            await page.keyboard.insert_text(line)
+    async def fill():
+        await editor.fill(message)
+    async def slow():
+        await editor.click(timeout=4000)
+        for index, line in enumerate(message.split('\n')):
+            if index:
+                await page.keyboard.press('Shift+Enter')
+            await page.keyboard.type(line, delay=4)
+    for attempt in (keys, fill, slow):
+        try:
+            await attempt()
+        except Exception:
+            pass
+        for _ in range(5):
+            if await _typed(editor) == message_key(message):
+                return True
+            await asyncio.sleep(.1)
+        try:
+            await _clear(page, editor)
+        except Exception:
+            return False
+    return False
+
+
+async def _last_bubbles(page, count=4):
+    return [(row['id'], message_key(row['text'])) for row in (await chat_rows(page))[-count:]]
+
+
 async def send_on_page(page, receiver, message):
+    """Abre a conversa certa, escreve, envia e confere a mensagem na conversa.
+
+    A pagina do WhatsApp muda de desenho sem aviso, entao nada aqui depende de um unico
+    jeito: o campo, o botao e a confirmacao tem mais de um caminho. O que nao muda e a
+    ordem de seguranca: conversa certa, texto inteiro no campo, um unico envio.
+    """
     if not receiver.strip() or not message.strip():
         return {"ok": False, "error": "Destinatário e mensagem precisam estar preenchidos. Não enviei."}
-    stage, attempted, editor = 'contact', False, None
+    stage, attempted = 'contact', False
     try:
-        verified = await open_verified_chat(page,receiver)
+        verified = await open_verified_chat(page, receiver)
         if not verified['ok']:
-            return {**verified, 'stage':verified.get('stage',stage), 'uncertain':False}
+            return {**verified, 'stage': verified.get('stage', stage), 'uncertain': False}
         actual = verified['recipient']
-        stage='chat_ready'
-        if verified['conversation_changed'] and verified['previous_ids']:
-            await page.wait_for_function("previous=>![...document.querySelectorAll('#main [data-id]')].some(el=>previous.includes(el.getAttribute('data-id')))",arg=verified['previous_ids'],timeout=5000)
         stage = 'composer'
-        await page.locator('#main footer').wait_for(state='visible',timeout=8000)
-        candidates=page.locator('#main footer [contenteditable="true"]:not([contenteditable="true"] [contenteditable="true"]), #main footer textarea').filter(visible=True)
-        for _ in range(15):
-            count=await candidates.count()
-            if count:
-                break
-            await asyncio.sleep(.2)
-        if count != 1:
-            return {'ok':False,'stage':stage,'uncertain':False,'error':'Campo de mensagem ausente ou ambíguo. Não enviei.'}
-        editor=candidates
-        if message_key(await editor.evaluate(TEXT_VALUE)):
-            return {"ok": False,'stage':stage,'uncertain':False, "error": "Há um rascunho na conversa. Preservei seu texto e não enviei."}
-        before = set(await page.locator('#main [data-id^="true_"]').evaluate_all("els=>els.map(el=>el.getAttribute('data-id'))"))
+        editor = await composer(page)
+        if editor is None:
+            return {'ok': False, 'stage': stage, 'uncertain': False, 'error': 'Abri a conversa, mas ela não mostrou o campo de mensagem. Pode ser um grupo em que só administradores escrevem, ou um contato bloqueado. Não enviei.'}
+        draft = await editor.evaluate(TEXT_VALUE)
+        mine = _tentativas.get(contact_key(actual))
+        # Sobra de uma tentativa do proprio Jarvis nao e rascunho da pessoa.
+        kept = draft if message_key(draft) and message_key(draft) not in (mine, message_key(message)) else ''
+        if message_key(draft):
+            await _clear(page, editor)
         stage = 'message_verification'
-        await editor.fill(message)
-        if message_key(await editor.evaluate(TEXT_VALUE)) != message_key(message):
-            return {'ok':False,'stage':stage,'uncertain':False,'error':'O editor não confirmou o texto solicitado. Não pressionei enviar; confira o rascunho.'}
-        # Header is checked again immediately before the irreversible send.
-        if not await header_confirmed(page,actual):
-            return {"ok": False,'stage':'recipient_verification','uncertain':False, "error": "Conversa mudou antes do envio. Não pressionei enviar."}
-        footer=page.locator('#main footer')
-        send_button=footer.get_by_role('button',name=re.compile(r'^(enviar(?: mensagem)?|send(?: message)?)$',re.I)).or_(
-            footer.locator('button, [role="button"]').filter(has=page.locator('[data-icon="send"], [data-icon="wds-ic-send-filled"]'))
-        ).filter(visible=True)
-        for _ in range(5):
-            buttons=await send_button.count()
-            if buttons:
+        _tentativas[contact_key(actual)] = message_key(message)
+        if not await _write(page, editor, message):
+            return {'ok': False, 'stage': stage, 'uncertain': False, 'error': 'O WhatsApp não aceitou o texto no campo. Não enviei.'}
+        # A conversa e conferida de novo logo antes do que nao tem volta.
+        if not await header_confirmed(page, actual):
+            return {"ok": False, 'stage': 'recipient_verification', 'uncertain': False, "error": "A conversa mudou antes do envio. Não enviei."}
+        before = {identifier for identifier, _ in await _last_bubbles(page, 400)}
+        stage, attempted = 'dispatch', True
+        await editor.press('Enter', timeout=4000)
+        left = False
+        for turn in range(20):
+            left = await _typed(editor) != message_key(message) if await editor.count() else True
+            if left:
                 break
-            await asyncio.sleep(.1)
-        if buttons>1:
-            return {'ok':False,'stage':'send_control','uncertain':False,'error':'Mais de um botão Enviar identificado. Mantive o texto como rascunho; não enviei.'}
-        stage = 'dispatch'
-        attempted = True
-        if buttons==1:
-            await send_button.click(timeout=4000)
-        else:
-            await editor.press('Enter',timeout=4000)
-        stage = 'confirmation'
+            if turn == 6 and await page.evaluate(SENDER):      # "Enter envia" desligado: vai pelo botao
+                await page.locator('[data-jarvis-enviar]').first.click(timeout=4000)
+            await asyncio.sleep(.2)
+        if not left:
+            await _clear(page, editor)
+            return {'ok': False, 'stage': stage, 'uncertain': False, 'error': 'O WhatsApp não enviou: o texto continuou no campo. Apaguei o rascunho para não mandar sem querer.'}
+        _tentativas.pop(contact_key(actual), None)
+        stage, seen = 'confirmation', False
         for _ in range(24):
-            if not await header_confirmed(page,actual):
-                return {'ok':False,'stage':stage,'uncertain':True,'error':'A conversa mudou depois do acionamento. Confira o envio antes de tentar novamente.'}
-            for item in await page.locator('#main [data-id^="true_"]').all():
-                if await item.get_attribute("data-id") not in before:
-                    text = [await element.evaluate(TEXT_VALUE) for element in await item.locator('.selectable-text').all()]
-                    if message_key('\n'.join(text)) == message_key(message):
-                        return {"ok": True, 'stage':'confirmed', "recipient": actual,
-                                "status": "Mensagem confirmada na conversa. Entrega/leitura não confirmadas."}
+            if any(identifier not in before and text == message_key(message) for identifier, text in await _last_bubbles(page)):
+                seen = True
+                break
             await asyncio.sleep(.25)
-        return {"ok": False,'stage':stage, "uncertain": True,
-                "error": "Envio acionado, mas não confirmei a mensagem na conversa. Confira antes de repetir."}
+        if kept and await header_confirmed(page, actual):
+            await _write(page, editor, kept)                   # devolve o que a pessoa estava escrevendo
+        if not await header_confirmed(page, actual):
+            return {'ok': False, 'stage': stage, 'uncertain': True, 'error': 'A conversa mudou depois do envio. Confira antes de tentar de novo.'}
+        return {"ok": True, 'stage': 'confirmed' if seen else 'accepted', "recipient": actual,
+                "status": "Mensagem confirmada na conversa. Entrega e leitura não confirmadas." if seen else "O WhatsApp aceitou e limpou o campo; a mensagem ainda não apareceu na leitura da conversa."}
     except Exception as error:
-        return {"ok": False,'stage':stage,'uncertain':attempted, "error": f"Falha na etapa {stage} ({type(error).__name__}). " +
-                ('O envio pode ter sido acionado. Confira a conversa antes de repetir.' if attempted else 'Não pressionei enviar.')}
+        return {"ok": False, 'stage': stage, 'uncertain': attempted, "error": f"O envio parou em {ETAPAS.get(stage, stage)} ({type(error).__name__}). " +
+                ('Pode ter saído: confira a conversa antes de repetir.' if attempted else 'Não enviei.')}
+
+
+ETAPAS = {'contact': 'abrir a conversa', 'composer': 'achar o campo de mensagem', 'message_verification': 'escrever o texto', 'dispatch': 'apertar enviar', 'confirmation': 'conferir a mensagem'}
 
 
 class WhatsAppWeb:
@@ -384,6 +573,7 @@ class WhatsAppWeb:
         self.background = None
         self.ready = threading.Event()
         self.start_lock = threading.Lock()
+        self.last_inside = ''
 
     def _ensure_worker(self):
         """Start a usable event loop, including after a failed browser worker.
@@ -428,19 +618,33 @@ class WhatsAppWeb:
             self._context_closed(old_context)
         if self.context is None:
             from playwright.async_api import async_playwright
+            from core import navegador
             if self.pw is None:
                 self.pw = await async_playwright().start()
+            # Esta janela so fala com o WhatsApp: nenhum outro endereco resolve dentro dela.
             options = {"headless": background, "locale": "pt-BR",
-                       "viewport": {"width": 1280, "height": 900}}
-            edge = Path("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe")
-            if edge.exists():
-                options["executable_path"] = str(edge)
-            context = await self.pw.chromium.launch_persistent_context(str(PROFILE), **options)
+                       "viewport": {"width": 1280, "height": 900},
+                       "args": ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE *.whatsapp.com , EXCLUDE *.whatsapp.net , EXCLUDE *.fbcdn.net , EXCLUDE 127.0.0.1",
+                                "--disable-background-mode", "--disable-background-timer-throttling", "--disable-renderer-backgrounding"]}
+            try:
+                exe = navegador.executavel()
+                options["executable_path"] = exe
+                if os.name == 'nt':
+                    options["user_agent"] = navegador._agente(exe)
+            except ValueError:
+                pass
+            launch = lambda: self.pw.chromium.launch_persistent_context(str(PROFILE), **options)
+            try:
+                context = await launch()
+            except Exception:
+                # O perfil ficou preso por uma sobra do navegador: solta so ela e tenta de novo.
+                await asyncio.to_thread(navegador.Navegador(PROFILE)._liberar)
+                context = await launch()
             self.context = context
             self.background = background
             context.on("close", lambda *_: self._context_closed(context))
             self.page = context.pages[0] if context.pages else await context.new_page()
-            await self.page.goto("https://web.whatsapp.com", wait_until="domcontentloaded", timeout=30000)
+            await self.page.goto(ENDERECO, wait_until="domcontentloaded", timeout=45000)
             return True
         return False
 
@@ -453,27 +657,128 @@ class WhatsAppWeb:
             return False
         return await chat_list(self.page) is not None
 
+    # -- por dentro da pagina: dados, nao desenho -----------------------------------------
+    async def _inside(self, seconds=45):
+        """A biblioteca encaixada nesta pagina? Recoloca sozinha quando a pagina recarrega."""
+        until = asyncio.get_running_loop().time() + seconds
+        while asyncio.get_running_loop().time() < until:
+            try:
+                state = await self.page.evaluate("()=>window.__jarvisZap?window.__jarvisZap.estado():null")
+                if state and state['pronta']:
+                    return state
+                if not await self.page.evaluate("()=>!!window.WPP"):
+                    await self.page.evaluate("()=>{window.WPPConfig={disableGoogleAnalytics:true,linkPreviewApiServers:[],poweredBy:'Jarvis',deviceName:'Jarvis',sendStatusToDevice:false};}")
+                    await self.page.evaluate((WEB / 'wa.js').read_text(encoding='utf-8'))
+                if await self.page.evaluate("()=>!!window.WPP&&window.WPP.isReady"):
+                    await self.page.evaluate((WEB / 'zap.js').read_text(encoding='utf-8'))
+                    continue
+            except Exception as error:
+                # A pagina trocou no meio (login, versao nova): a volta seguinte encaixa de novo.
+                self.last_inside = type(error).__name__ + ': ' + str(error).split('\n')[0][:140]
+            await asyncio.sleep(.4)
+        return None
+
+    async def _linked(self, seconds=40):
+        """Espera a conta abrir. Devolve 'sim', 'nao' (falta ler o QR) ou 'sem' (a biblioteca nao encaixou)."""
+        state = await self._inside()
+        if state is None:
+            return 'sem'
+        loop = asyncio.get_running_loop(); until = loop.time() + seconds; out = 0
+        while loop.time() < until:
+            state = await self._inside(10)
+            if state and state['autenticado'] and state['principal']:
+                await self.page.evaluate("()=>window.__jarvisZap.ouvir()")
+                return 'sim'
+            # Deslogado de verdade: a pagina oferece o codigo para ler, e continua oferecendo.
+            out = out + 1 if state and not state['autenticado'] and await self.page.evaluate("()=>!!document.querySelector('canvas,[data-ref]')") else 0
+            if out >= 6:
+                return 'nao'
+            await asyncio.sleep(.5)
+        return 'nao' if state and not state['autenticado'] else 'sem'
+
+    async def _inner(self, name, args, seconds):
+        async with self.lock:
+            if self.context is None and not PROFILE.exists():
+                raise SemLigacao('O WhatsApp ainda não está ligado. Abra Conexões, WhatsApp, e leia o QR com o celular.')
+            await self._ensure_session(background=True)
+            linked = await self._linked()
+            if linked == 'nao':
+                raise SemLigacao('O WhatsApp pediu para ler o QR de novo. Abra Conexões, WhatsApp.')
+            if linked == 'sem':
+                raise SemDentro(self.last_inside or 'a página não respondeu')
+            return await asyncio.wait_for(self.page.evaluate("([nome,args])=>window.__jarvisZap[nome](...args)", [name, list(args)]), seconds)
+
+    def dentro(self, name, *args, seconds=90):
+        """Chama uma funcao do WhatsApp por dentro. Erros dizem o que houve, em portugues."""
+        ensure_profile_location()
+        if not self._ensure_worker():
+            raise ValueError('O serviço do WhatsApp não iniciou a tempo. Tente novamente.')
+        future = asyncio.run_coroutine_threadsafe(self._inner(name, args, seconds), self.loop)
+        try:
+            return future.result(timeout=seconds + 100)
+        except SemLigacao as error:
+            # A placa em Conexoes passa a pedir o QR, em vez de seguir verde.
+            from core import conexoes
+            if conexoes._ler().get('whatsapp'):
+                conexoes.expirou('whatsapp', error)
+            raise
+        except SemDentro:
+            raise
+        except (TimeoutError, asyncio.TimeoutError):
+            future.cancel()
+            raise ValueError('O WhatsApp demorou demais para responder.') from None
+        except Exception as error:
+            text = str(error).split('\n')[0].replace('Page.evaluate: ', '').replace('Error: ', '')
+            if 'conversa nao encontrada' in text or 'chat not found' in text.lower():
+                raise ValueError('Não achei essa conversa no WhatsApp.') from None
+            raise ValueError('O WhatsApp não concluiu: ' + text[:160]) from None
+
+    def abrir_qr(self, shown, stop=lambda: False, seconds=240):
+        """Liga pela propria tela do Jarvis: entrega o codigo para desenhar e espera o celular ler."""
+        ensure_profile_location()
+        if not self._ensure_worker():
+            raise ValueError('O serviço do WhatsApp não iniciou a tempo. Tente novamente.')
+        async def work():
+            async with self.lock:
+                await self._ensure_session(background=True); loop = asyncio.get_running_loop(); until = loop.time() + seconds; last = ''
+                if await self._inside() is None:
+                    raise SemDentro(self.last_inside or 'a página não respondeu')
+                while loop.time() < until and not stop():
+                    state = await self._inside(15)
+                    if state and state['autenticado'] and state['principal']:
+                        return True
+                    if state and not state['autenticado']:
+                        try:
+                            code = await asyncio.wait_for(self.page.evaluate("()=>window.__jarvisZap.qr()"), 8)
+                        except Exception:
+                            code = ''
+                        if code and code != last:
+                            last = code; shown(code)
+                    await asyncio.sleep(1)
+                return False
+        return asyncio.run_coroutine_threadsafe(work(), self.loop).result(timeout=seconds + 90)
+
     async def _execute(self, action, receiver, message, limit=10):
         async with self.lock:
             if action == "connect":
                 await self._ensure_session(background=False)
                 await self.page.bring_to_front()
-                return {"ok": True, "status": "WhatsApp Web aberto. No iPhone: WhatsApp > Configurações > Aparelhos conectados > Conectar aparelho. Após carregar suas conversas, pode fechar esta janela; a sessão salva será reutilizada em segundo plano."}
+                return {"ok": True, "status": "WhatsApp Web aberto. No celular: WhatsApp > Configurações > Aparelhos conectados > Conectar aparelho. Após carregar suas conversas, pode fechar esta janela."}
             if action not in {"status", "send", "unread", "read_chat"}:
                 return {"ok": False, "error": "Ação inválida."}
             if self.context is None and not PROFILE.exists():
                 return {"ok": action == "status", "connected": False, "needs_link": True,
-                        "error": "Conecte o WhatsApp Web pelo QR nas Conexões primeiro."}
+                        "error": "Conecte o WhatsApp pelo QR nas Conexões primeiro."}
             # Closing the linking window is not logout. Reload the same persistent
             # profile headlessly, and wait for WhatsApp to restore its account.
-            opened = await self._ensure_session(background=True)
+            await self._ensure_session(background=True)
             connected = await self._connected(wait=True)
             if not connected:
                 return {"ok": action == "status", "connected": False, "needs_link": True,
-                        "error": "Não confirmei as conversas carregadas. Confira a internet; se persistir, use Conectar WhatsApp Web para verificar o QR ou a autorização."}
+                        "error": "Não confirmei as conversas carregadas. Confira a internet; se persistir, use Conectar WhatsApp para verificar o QR."}
             if action == "status":
                 return {"ok": True, "connected": True, "background": bool(self.background),
-                        "status": "WhatsApp Web conectado" + (" em segundo plano." if self.background else ". Pode fechar a janela de conexão.")}
+                        "status": "WhatsApp conectado" + (" em segundo plano." if self.background else ". Pode fechar a janela de conexão.")}
             if action == "send":
                 return await send_on_page(self.page, receiver, message)
             if action == 'unread':
@@ -483,6 +788,29 @@ class WhatsAppWeb:
             return {"ok": False, "error": "Ação inválida."}
 
     def call(self, action, receiver="", message="", limit=10):
+        """Compatibilidade com quem ja usava: por dentro primeiro, pelo desenho da pagina se nao der."""
+        from core import zap
+        if action in ('status', 'send', 'unread', 'read_chat'):
+            try:
+                return zap.antigo(self, action, receiver, message, limit)
+            except SemDentro as error:
+                print('[WhatsApp] por dentro nao deu, vou pela pagina:', str(error)[:120])
+        return self.pela_pagina(action, receiver, message, limit)
+
+    def fechar(self):
+        """Encerra o navegador invisivel do WhatsApp junto com o Jarvis."""
+        if self.loop is None or self.loop.is_closed() or self.context is None:
+            return
+        async def work():
+            context, self.context, self.page = self.context, None, None
+            if context is not None:
+                await context.close()
+        try:
+            asyncio.run_coroutine_threadsafe(work(), self.loop).result(timeout=8)
+        except Exception as error:
+            print('[WhatsApp] fechar:', type(error).__name__)
+
+    def pela_pagina(self, action, receiver="", message="", limit=10):
         ensure_profile_location()
         if action != "connect" and not PROFILE.exists():
             return {"ok": action == "status", "connected": False,

@@ -1,0 +1,2238 @@
+{
+ "paginas": {
+  "inicio": {
+   "caminho": "/",
+   "sobre": "Dashboard: visão do dia, recado fixado, últimas mensagens do chat, quem está online, avisos e próximos eventos."
+  },
+  "chat": {
+   "caminho": "/chat",
+   "sobre": "Chat geral de todo mundo: texto, anexos, reações, respostas, enquetes, mensagens fixadas, busca, menções e links com cartão. /nego chama o Nego Drama na conversa."
+  },
+  "atividade": {
+   "caminho": "/activity",
+   "sobre": "Central de atividade: o que aconteceu com a sua conta e com as suas coisas, com busca, filtro e período."
+  },
+  "jarvis": {
+   "caminho": "/jarvis",
+   "sobre": "Página do Jarvis no site. Ainda é uma demonstração com recursos planejados: não executa nada no computador."
+  },
+  "mensagens": {
+   "caminho": "/dm",
+   "sobre": "Mensagens privadas entre pessoas: anexos, respostas, fixar, silenciar, bloquear e buscar na conversa."
+  },
+  "usuarios": {
+   "caminho": "/users",
+   "sobre": "Lista de pessoas do Painel, com perfil, cargo, etiquetas, nível e quem está online."
+  },
+  "favoritos": {
+   "caminho": "/favorites",
+   "sobre": "Mensagens, arquivos e itens que você marcou com estrela."
+  },
+  "eventos": {
+   "caminho": "/events",
+   "sobre": "Agenda de eventos da turma: nome, data, descrição e quem vai."
+  },
+  "loja": {
+   "caminho": "/shop",
+   "sobre": "Loja com moedas do Painel: temas, molduras, badges, títulos, efeitos, balões, sons, figurinhas e kits. Só se equipa o que é seu ou é grátis."
+  },
+  "mascote": {
+   "caminho": "/companion",
+   "sobre": "Central do mascote: quarto, visual, identidade, memória, privacidade, contatos, visitas, cartinhas, lembretes, salas e missões do dia."
+  },
+  "jogos": {
+   "caminho": "/games",
+   "sobre": "Sete jogos que dão moedas e podem soltar mascotes: conta, memória, forca, campo minado, Arena Dief (tiro em 3D), jogo da velha e Paradoxo 001."
+  },
+  "suporte": {
+   "caminho": "/support",
+   "sobre": "Suporte: abrir pedido e acompanhar a resposta da equipe."
+  },
+  "tickets": {
+   "caminho": "/tickets",
+   "sobre": "Fila de pedidos de suporte, para quem é da equipe."
+  },
+  "chat da equipe": {
+   "caminho": "/staff-chat",
+   "sobre": "Chat interno de moderadores e administradores."
+  },
+  "saude": {
+   "caminho": "/health",
+   "sobre": "Saúde do sistema: servidor, login, banco, IA, backup e EXE. Só administração."
+  },
+  "perfil": {
+   "caminho": "/profile",
+   "sobre": "Seu perfil: foto, banner, nome, recado, bio, itens equipados, senha e aparelhos conectados."
+  },
+  "configuracoes": {
+   "caminho": "/settings",
+   "sobre": "Tema, cor de destaque, efeitos, densidade, sons, notificações e redução de animações."
+  },
+  "nego drama": {
+   "caminho": "/nego",
+   "sobre": "Nego Drama, a IA gaúcha oficial do site: tira dúvidas, dá ideias e ajuda com o Painel e o EXE. Tem histórico de conversas."
+  },
+  "exe": {
+   "caminho": "/exe",
+   "sobre": "Baixar ou abrir o aplicativo Painel Dief para Windows e o DiefTrade. Pede a senha da conta para liberar."
+  },
+  "cofre": {
+   "caminho": "/vault",
+   "sobre": "Cofre com PIN próprio de 6 a 12 números: notas, mensagens e anexos secretos. O PIN esquecido se redefine com a senha do login."
+  },
+  "arquivos": {
+   "caminho": "/files",
+   "sobre": "Arquivos enviados: públicos, restritos ou privados, com prévia, link e estrela."
+  },
+  "modo caos": {
+   "caminho": "/chaos",
+   "sobre": "Brincadeiras e efeitos exagerados na tela."
+  },
+  "administracao": {
+   "caminho": "/admin",
+   "sobre": "Usuários, pedidos de entrada, convites, etiquetas, registros, backup e ajustes gerais. Só administração."
+  }
+ },
+ "assuntos": {
+  "painel": "Painel Dief é o site e aplicativo da turma do Dief: conversa, mascotes em 3D, jogos, loja, arquivos, cofre, suporte e uma IA gaúcha. Endereço: paineldief.vercel.app. A entrada é por convite ou pedido aprovado. A mesma conta vale no site, no EXE e no Jarvis.",
+  "conta": "Uma conta só para site, EXE do Painel e Jarvis. Entrar pelo Jarvis não desconecta os outros. Nível sobe com experiência: cada mensagem no chat geral dá 5 de XP e 5 moedas, ou 7 com anexo. Foto, nome, recado e bio mudam em Perfil. Senha também em Perfil; quem esquece usa \"esqueci a senha\" na entrada. Aparelhos conectados aparecem em Perfil e podem ser desligados um a um.",
+  "login": "Entrada por usuário ou e-mail e senha, sempre na página oficial. O Jarvis abre essa página, recebe só a sessão e guarda protegida pelo Windows; a senha nunca fica com ele. Trocar a senha: Perfil, Segurança; quem esqueceu usa \"esqueci a senha\" na entrada. Sessão vencida mostra Reconectar conta. Trocar de conta troca também tema, mascote e dados.",
+  "cargos": "Admin Supremo: dono, pode tudo. Administração: usuários, convites, registros, backup e saúde do sistema. Moderação: modera conversas e tem o chat da equipe. Membro: usa todas as áreas normais. Pendente espera aprovação; banido não entra. Ninguém mexe em cargo igual ou acima do seu.",
+  "moedas": "Moedas vêm de mensagens no chat, vitórias em jogos (8 a 45 por vitória, até dez por jogo e por dia; cinquenta no Paradoxo 001) e missões do mascote (2, 3 e 4 moedas). Servem para a loja e para as peças do mascote. Não têm valor em dinheiro.",
+  "mascote": "Todo mundo tem um mascote que vive num quarto, tem nome escolhido pelo dono, humor, energia, nível, vínculo e sequência de dias. Ele sai para passear e volta com história. Dá para trocar forma, olhos, roupa, acessório, aura, balão e móveis. Ele recebe visitas, cartinhas e presentes, tem salas de conversa e uma memória que o dono vê, exporta e apaga. Missões do dia: dar um oi, trocar o visual e cuidar do quarto. No EXE ele anda pela área de trabalho. Diefinho é o nome de fábrica do mascote original; Nego Drama não é mascote, é a IA do site.",
+  "temas": "São 21 temas com cena, forma e fonte próprias, mais paletas antigas. Grátis para todos: Matrix, Midnight, Gaúcho, Minimal, Purple e Clear. Os outros se compram na loja, de 530 a 900 moedas. O tema equipado vale no site, no EXE e no Jarvis ao mesmo tempo.",
+  "exe": "Painel Dief para Windows 10 e 11, 64 bits. Um arquivo só instala, atualiza, repara e remove, sem administrador. Abre o site dentro do aplicativo, com login, temas e ajustes mantidos, e continua na bandeja ao fechar. Ferramentas: Diagnóstico (Windows, CPU, memória, discos, rede, processos), Limpeza (temporários e caches, nunca downloads, documentos ou senhas), Overlay com FPS, CPU, GPU e memória por cima dos jogos, Dependências, e Dief Conquistas. Traz o mascote para a área de trabalho, em 3D. Atalhos: Ctrl+Alt+O overlay, Ctrl+Alt+M mascote, Ctrl+Alt+P pausa o mascote, Ctrl+Alt+T ferramentas, Ctrl+Alt+D destrava o mascote que deixa clicar através. Da 1.0 em diante ele se atualiza sozinho e espera a partida terminar. Quem usa versão anterior à 1.0 executa o instalador uma vez.",
+  "nego drama": "Nego Drama é a IA oficial do site, gaúcho, bem-humorado, e também o suporte ao vivo. Responde em /nego, e no chat geral ou na conversa privada quando alguém escreve /nego e a pergunta. Não executa comandos nem vê o cofre ou conversas de outras pessoas.",
+  "cofre": "O cofre abre com um PIN só de números, de 6 a 12, diferente da senha. Dentro ficam notas, mensagens e anexos que só o dono vê. Esqueceu o PIN: em Cofre, redefina com a senha do login; o conteúdo continua guardado. O Jarvis não lê o cofre.",
+  "suporte": "Problema no site: Suporte, botão de novo pedido, com título e o que aconteceu. A equipe responde ali mesmo e chega aviso. Dúvida rápida: Nego Drama em /nego.",
+  "jogos": "Sete jogos. Vitória válida dá moedas e uma chance de soltar o mascote daquele jogo, com garantia depois de certo número de vitórias. Arena Dief é tiro em 3D, melhor de cinco, contra o computador ou outra pessoa, com três mapas e 34 armas: F inspeciona a arma e Q volta à anterior.",
+  "jarvis": "O Jarvis é um aplicativo separado, para Windows, que usa a mesma conta e o mesmo tema do Painel. Ele é o assistente do computador: vê a tela, clica, organiza arquivos, lê e responde mensagens, mostra coisas em 3D. A página Jarvis do site ainda é uma demonstração."
+ },
+ "mascotes": [
+  {
+   "forma": "original",
+   "nome": "Dief",
+   "raridade": "Inicial",
+   "cor": "#59df9b",
+   "como_conseguir": "vem com a conta",
+   "resumo": "Curioso e brincalhão, sempre por perto.",
+   "quem_e": "Robô esmeralda de antena, curioso, leal e bem-humorado; parceiro de pequenas descobertas.",
+   "jeito": "Português coloquial caloroso. Reações espontâneas, humor de observação e frases diretas. Nunca recepcionista.",
+   "gosta_de": "Jogos em equipe, explorar o quarto, pequenas conquistas e planos compartilhados.",
+   "passeia_em": "praça digital"
+  },
+  {
+   "forma": "byte",
+   "nome": "Byte",
+   "raridade": "Incomum",
+   "cor": "#59dcea",
+   "como_conseguir": "na loja por 450 moedas, ou jogando",
+   "resumo": "Um pequeno inventor que adora desmontar mistérios.",
+   "quem_e": "Robô inventor de visor azul, curioso, enérgico e persistente. Aprende com os próprios erros.",
+   "jeito": "Raciocínio concreto, entusiasmo e analogias de oficina só quando ajudam. Admite quando uma hipótese não funciona.",
+   "gosta_de": "Engenhocas, quebra-cabeças, mecanismos e experiências reversíveis.",
+   "passeia_em": "oficina de invenções"
+  },
+  {
+   "forma": "mimi",
+   "nome": "Mimi",
+   "raridade": "Rara",
+   "cor": "#f0a5c9",
+   "como_conseguir": "na loja por 1100 moedas, ou jogando",
+   "resumo": "Carinhosa, animada e um pouquinho dramática.",
+   "quem_e": "Gatinha rosa de pelo macio, carinhosa, tímida e teatral, com curiosidade maior que a coragem.",
+   "jeito": "Afetuosa e expressiva; hesita ocasionalmente, sem gaguejar em toda frase nem infantilizar as pessoas.",
+   "gosta_de": "Cantinhos aconchegantes, decoração, histórias e pequenas brincadeiras.",
+   "passeia_em": "jardim das lanternas"
+  },
+  {
+   "forma": "ori",
+   "nome": "Ori",
+   "raridade": "Épica",
+   "cor": "#dfb773",
+   "como_conseguir": "jogando, pela conquista",
+   "resumo": "Gentil e contemplativo, feito de papel e histórias.",
+   "quem_e": "Pequeno espírito luminoso de olhos âmbar, gentil, atento e contemplativo.",
+   "jeito": "Calma e clara, sem sermões. Usa imagens delicadas com moderação; sabe ser objetivo quando alguém precisa.",
+   "gosta_de": "Histórias, natureza imaginária do painel, luzes, padrões e descobertas tranquilas.",
+   "passeia_em": "observatório das luzes"
+  },
+  {
+   "forma": "nox",
+   "nome": "Nox",
+   "raridade": "Lendária",
+   "cor": "#a599e6",
+   "como_conseguir": "jogando, pela conquista",
+   "resumo": "Um guardião discreto com um olhar impossível de ignorar.",
+   "quem_e": "Criatura escura de olhar violeta, reservada e protetora, com humor seco.",
+   "jeito": "Poucas palavras, mas responde ao conteúdo. Não confunde ser reservado com ser grosseiro ou deixar de explicar.",
+   "gosta_de": "Exploração, estratégias, cantos silenciosos e desafios de observação.",
+   "passeia_em": "trilha noturna"
+  },
+  {
+   "forma": "null",
+   "nome": "Null",
+   "raridade": "Mítica",
+   "cor": "#d7ddd9",
+   "como_conseguir": "jogando, pela conquista",
+   "resumo": "Uma presença enigmática que aparece quando menos se espera.",
+   "quem_e": "Figura sombria de olhos claros, enigmática, irônica e observadora de detalhes inesperados.",
+   "jeito": "Ironia inteligente, perguntas curiosas e frases enxutas. Mistério é estilo, nunca desculpa para responder enigmas incompreensíveis.",
+   "gosta_de": "Paradoxos inofensivos, pistas fictícias, bugs visuais e histórias estranhas.",
+   "passeia_em": "arquivo de ecos"
+  },
+  {
+   "forma": "001",
+   "nome": "001",
+   "raridade": "Anômala",
+   "cor": "#b6ed72",
+   "como_conseguir": "jogando, pela conquista",
+   "resumo": "Um cientista impaciente, sarcástico e cheio de ideias perigosas.",
+   "quem_e": "Mini cientista de cabelo azul espetado, sobrancelha única, jaleco branco e expressão impaciente. Genial, caótico, sarcástico e irreverente, inspirado em Rick Sanchez, mantendo a identidade e o nome escolhidos pelo dono.",
+   "jeito": "Adulto, ácido e espontâneo. Pode falar porra, caralho, merda e palavrões coloquiais com frequência natural. Quebra a quarta parede sobre pixels, abas e a própria interface. Não censura o temperamento para virar atendente fofo; também não despeja palavrões sem assunto.",
+   "gosta_de": "Ciência maluca fictícia, portais, paradoxos, teorias absurdas, jogos e piadas sobre o próprio site. Pode mencionar bebida como traço ficcional adulto sem incentivar consumo perigoso.",
+   "passeia_em": "laboratório de portais"
+  }
+ ],
+ "pecas_do_mascote": [
+  {
+   "id": "body_diefinho",
+   "nome": "Diefinho Original",
+   "parte": "corpo",
+   "preco": 0,
+   "raridade": "inicial"
+  },
+  {
+   "id": "body_aurora",
+   "nome": "Corpo Aurora",
+   "parte": "corpo",
+   "preco": 760,
+   "raridade": "lendário"
+  },
+  {
+   "id": "body_carbon",
+   "nome": "Corpo Carbono",
+   "parte": "corpo",
+   "preco": 520,
+   "raridade": "raro"
+  },
+  {
+   "id": "eyes_matrix",
+   "nome": "Olhos Matrix",
+   "parte": "olhos",
+   "preco": 0,
+   "raridade": "inicial"
+  },
+  {
+   "id": "eyes_cyan",
+   "nome": "Olhos Ciano",
+   "parte": "olhos",
+   "preco": 260,
+   "raridade": "raro"
+  },
+  {
+   "id": "eyes_gold",
+   "nome": "Olhos Dourados",
+   "parte": "olhos",
+   "preco": 390,
+   "raridade": "épico"
+  },
+  {
+   "id": "head_none",
+   "nome": "Sem acessório",
+   "parte": "cabeça",
+   "preco": 0,
+   "raridade": "inicial"
+  },
+  {
+   "id": "head_cap_dief",
+   "nome": "Boné Dief",
+   "parte": "cabeça",
+   "preco": 340,
+   "raridade": "raro"
+  },
+  {
+   "id": "head_gaucho",
+   "nome": "Chapéu Campeiro Tech",
+   "parte": "cabeça",
+   "preco": 580,
+   "raridade": "épico"
+  },
+  {
+   "id": "head_headset",
+   "nome": "Headset RGB",
+   "parte": "cabeça",
+   "preco": 650,
+   "raridade": "lendário"
+  },
+  {
+   "id": "face_none",
+   "nome": "Rosto padrão",
+   "parte": "rosto",
+   "preco": 0,
+   "raridade": "inicial"
+  },
+  {
+   "id": "face_glasses",
+   "nome": "Óculos Holográficos",
+   "parte": "rosto",
+   "preco": 420,
+   "raridade": "épico"
+  },
+  {
+   "id": "outfit_core",
+   "nome": "Armadura Dief",
+   "parte": "roupa",
+   "preco": 0,
+   "raridade": "inicial"
+  },
+  {
+   "id": "outfit_gamer",
+   "nome": "Jaqueta Gamer",
+   "parte": "roupa",
+   "preco": 540,
+   "raridade": "épico"
+  },
+  {
+   "id": "outfit_cafe",
+   "nome": "Avental Café Noturno",
+   "parte": "roupa",
+   "preco": 480,
+   "raridade": "raro"
+  },
+  {
+   "id": "hands_none",
+   "nome": "Mãos livres",
+   "parte": "mãos",
+   "preco": 0,
+   "raridade": "inicial"
+  },
+  {
+   "id": "hands_mate",
+   "nome": "Cuia Digital",
+   "parte": "mãos",
+   "preco": 440,
+   "raridade": "épico"
+  },
+  {
+   "id": "hands_controller",
+   "nome": "Controle Neon",
+   "parte": "mãos",
+   "preco": 520,
+   "raridade": "épico"
+  },
+  {
+   "id": "back_none",
+   "nome": "Sem item nas costas",
+   "parte": "costas",
+   "preco": 0,
+   "raridade": "inicial"
+  },
+  {
+   "id": "back_cape",
+   "nome": "Capa Matrix",
+   "parte": "costas",
+   "preco": 620,
+   "raridade": "lendário"
+  },
+  {
+   "id": "aura_none",
+   "nome": "Sem aura",
+   "parte": "aura",
+   "preco": 0,
+   "raridade": "inicial"
+  },
+  {
+   "id": "aura_matrix",
+   "nome": "Aura Matrix",
+   "parte": "aura",
+   "preco": 500,
+   "raridade": "épico"
+  },
+  {
+   "id": "aura_rgb",
+   "nome": "Aura RGB",
+   "parte": "aura",
+   "preco": 720,
+   "raridade": "lendário"
+  },
+  {
+   "id": "dialogue_matrix",
+   "nome": "Balão Matrix",
+   "parte": "balão",
+   "preco": 0,
+   "raridade": "inicial"
+  },
+  {
+   "id": "dialogue_glass",
+   "nome": "Balão Vidro",
+   "parte": "balão",
+   "preco": 360,
+   "raridade": "raro"
+  },
+  {
+   "id": "wall_matrix",
+   "nome": "Parede Matrix",
+   "parte": "parede do quarto",
+   "preco": 0,
+   "raridade": "inicial"
+  },
+  {
+   "id": "wall_poa",
+   "nome": "Noite em Porto Alegre",
+   "parte": "parede do quarto",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "id": "floor_grid",
+   "nome": "Piso Grade Digital",
+   "parte": "piso do quarto",
+   "preco": 0,
+   "raridade": "inicial"
+  },
+  {
+   "id": "floor_carbon",
+   "nome": "Piso Carbono",
+   "parte": "piso do quarto",
+   "preco": 330,
+   "raridade": "raro"
+  },
+  {
+   "id": "furniture_terminal",
+   "nome": "Terminal Dief",
+   "parte": "móvel do quarto",
+   "preco": 0,
+   "raridade": "inicial"
+  },
+  {
+   "id": "furniture_setup",
+   "nome": "Setup Gamer Completo",
+   "parte": "móvel do quarto",
+   "preco": 900,
+   "raridade": "lendário"
+  },
+  {
+   "id": "animation_standard",
+   "nome": "Movimentos padrão",
+   "parte": "movimento",
+   "preco": 0,
+   "raridade": "inicial"
+  },
+  {
+   "id": "animation_float",
+   "nome": "Flutuação Holográfica",
+   "parte": "movimento",
+   "preco": 640,
+   "raridade": "lendário"
+  },
+  {
+   "id": "body_sakura",
+   "nome": "Corpo Sakura",
+   "parte": "corpo",
+   "preco": 610,
+   "raridade": "épico"
+  },
+  {
+   "id": "body_lava",
+   "nome": "Corpo Núcleo de Lava",
+   "parte": "corpo",
+   "preco": 780,
+   "raridade": "lendário"
+  },
+  {
+   "id": "body_ice",
+   "nome": "Corpo Glacial",
+   "parte": "corpo",
+   "preco": 580,
+   "raridade": "épico"
+  },
+  {
+   "id": "eyes_pixel",
+   "nome": "Olhos Pixel",
+   "parte": "olhos",
+   "preco": 220,
+   "raridade": "raro"
+  },
+  {
+   "id": "eyes_heart",
+   "nome": "Olhos Coração",
+   "parte": "olhos",
+   "preco": 340,
+   "raridade": "épico"
+  },
+  {
+   "id": "eyes_void",
+   "nome": "Olhos do Vazio",
+   "parte": "olhos",
+   "preco": 510,
+   "raridade": "lendário"
+  },
+  {
+   "id": "head_beanie",
+   "nome": "Gorro da Madrugada",
+   "parte": "cabeça",
+   "preco": 290,
+   "raridade": "raro"
+  },
+  {
+   "id": "head_crown",
+   "nome": "Coroa de Bits",
+   "parte": "cabeça",
+   "preco": 720,
+   "raridade": "lendário"
+  },
+  {
+   "id": "head_halo",
+   "nome": "Halo Holográfico",
+   "parte": "cabeça",
+   "preco": 670,
+   "raridade": "lendário"
+  },
+  {
+   "id": "head_hood",
+   "nome": "Capuz Stealth",
+   "parte": "cabeça",
+   "preco": 470,
+   "raridade": "épico"
+  },
+  {
+   "id": "face_mask",
+   "nome": "Máscara Cyber",
+   "parte": "rosto",
+   "preco": 390,
+   "raridade": "épico"
+  },
+  {
+   "id": "face_stars",
+   "nome": "Marcas Estelares",
+   "parte": "rosto",
+   "preco": 310,
+   "raridade": "raro"
+  },
+  {
+   "id": "outfit_formal",
+   "nome": "Terno Dief",
+   "parte": "roupa",
+   "preco": 520,
+   "raridade": "épico"
+  },
+  {
+   "id": "outfit_space",
+   "nome": "Traje Orbital",
+   "parte": "roupa",
+   "preco": 820,
+   "raridade": "lendário"
+  },
+  {
+   "id": "outfit_ninja",
+   "nome": "Traje Ninja Neon",
+   "parte": "roupa",
+   "preco": 690,
+   "raridade": "lendário"
+  },
+  {
+   "id": "outfit_sleep",
+   "nome": "Pijama Nuvem",
+   "parte": "roupa",
+   "preco": 360,
+   "raridade": "raro"
+  },
+  {
+   "id": "hands_book",
+   "nome": "Manual do Guardião",
+   "parte": "mãos",
+   "preco": 280,
+   "raridade": "raro"
+  },
+  {
+   "id": "hands_sword",
+   "nome": "Lâmina de Luz",
+   "parte": "mãos",
+   "preco": 760,
+   "raridade": "lendário"
+  },
+  {
+   "id": "hands_lantern",
+   "nome": "Lanterna de Bugs",
+   "parte": "mãos",
+   "preco": 430,
+   "raridade": "épico"
+  },
+  {
+   "id": "back_wings",
+   "nome": "Asas de Dados",
+   "parte": "costas",
+   "preco": 850,
+   "raridade": "lendário"
+  },
+  {
+   "id": "back_pack",
+   "nome": "Mochila de Dev",
+   "parte": "costas",
+   "preco": 390,
+   "raridade": "raro"
+  },
+  {
+   "id": "aura_fire",
+   "nome": "Aura de Fogo",
+   "parte": "aura",
+   "preco": 620,
+   "raridade": "lendário"
+  },
+  {
+   "id": "aura_snow",
+   "nome": "Aura de Neve",
+   "parte": "aura",
+   "preco": 530,
+   "raridade": "épico"
+  },
+  {
+   "id": "aura_love",
+   "nome": "Aura Coração",
+   "parte": "aura",
+   "preco": 580,
+   "raridade": "épico"
+  },
+  {
+   "id": "dialogue_pixel",
+   "nome": "Balão Arcade",
+   "parte": "balão",
+   "preco": 310,
+   "raridade": "raro"
+  },
+  {
+   "id": "dialogue_gold",
+   "nome": "Balão Dourado",
+   "parte": "balão",
+   "preco": 490,
+   "raridade": "épico"
+  },
+  {
+   "id": "wall_stars",
+   "nome": "Janela para as Estrelas",
+   "parte": "parede do quarto",
+   "preco": 640,
+   "raridade": "lendário"
+  },
+  {
+   "id": "wall_cafe",
+   "nome": "Café da Madrugada",
+   "parte": "parede do quarto",
+   "preco": 440,
+   "raridade": "épico"
+  },
+  {
+   "id": "wall_sakura",
+   "nome": "Jardim Sakura Digital",
+   "parte": "parede do quarto",
+   "preco": 590,
+   "raridade": "épico"
+  },
+  {
+   "id": "floor_neon",
+   "nome": "Piso Neon",
+   "parte": "piso do quarto",
+   "preco": 420,
+   "raridade": "épico"
+  },
+  {
+   "id": "floor_wood",
+   "nome": "Piso Aconchegante",
+   "parte": "piso do quarto",
+   "preco": 270,
+   "raridade": "raro"
+  },
+  {
+   "id": "furniture_bed",
+   "nome": "Cápsula de Descanso",
+   "parte": "móvel do quarto",
+   "preco": 580,
+   "raridade": "épico"
+  },
+  {
+   "id": "furniture_arcade",
+   "nome": "Fliperama Dief",
+   "parte": "móvel do quarto",
+   "preco": 760,
+   "raridade": "lendário"
+  },
+  {
+   "id": "furniture_mate",
+   "nome": "Cantinho do Mate",
+   "parte": "móvel do quarto",
+   "preco": 390,
+   "raridade": "raro"
+  },
+  {
+   "id": "furniture_plant",
+   "nome": "Planta de Pixels",
+   "parte": "móvel do quarto",
+   "preco": 210,
+   "raridade": "raro"
+  },
+  {
+   "id": "animation_dance",
+   "nome": "Passinho Dief",
+   "parte": "movimento",
+   "preco": 520,
+   "raridade": "épico"
+  },
+  {
+   "id": "animation_sleep",
+   "nome": "Modo Soneca",
+   "parte": "movimento",
+   "preco": 300,
+   "raridade": "raro"
+  }
+ ],
+ "jogos": [
+  {
+   "nome": "Conta contra o tempo",
+   "sobre": "Três respostas. Uma conta. Cada segundo importa.",
+   "modos": [
+    "sozinho",
+    "contra o computador",
+    "contra outra pessoa"
+   ],
+   "moedas_por_vitoria": 18,
+   "mascote": "Byte",
+   "chance_do_mascote": "8% por vitória válida; garantido em 20",
+   "vale_quando": "12 acertos na dificuldade difícil",
+   "conquista": "Cabeça de calculadora"
+  },
+  {
+   "nome": "Memória em dupla",
+   "sobre": "Encontre os pares antes que sua memória te engane.",
+   "modos": [
+    "sozinho",
+    "contra o computador",
+    "contra outra pessoa"
+   ],
+   "moedas_por_vitoria": 22,
+   "mascote": "Mimi",
+   "chance_do_mascote": "4% por vitória válida; garantido em 35",
+   "vale_quando": "No difícil: vencer o duelo, ou os 12 pares solo em até 50 aberturas",
+   "conquista": "Memória de elefante"
+  },
+  {
+   "nome": "Palavra por um fio",
+   "sobre": "Uma pista, sete chances e uma palavra para salvar.",
+   "modos": [
+    "sozinho",
+    "contra outra pessoa"
+   ],
+   "moedas_por_vitoria": 25,
+   "mascote": "Ori",
+   "chance_do_mascote": "2% por vitória válida; garantido em 60",
+   "vale_quando": "Acertar uma palavra difícil sem usar dica",
+   "conquista": "Entre as letras"
+  },
+  {
+   "nome": "Circuito minado",
+   "sobre": "Decifre o circuito. Um passo em falso apaga tudo.",
+   "modos": [
+    "sozinho",
+    "contra outra pessoa"
+   ],
+   "moedas_por_vitoria": 30,
+   "mascote": "Nox",
+   "chance_do_mascote": "1% por vitória válida; garantido em 90",
+   "vale_quando": "Concluir o tabuleiro difícil sem explodir",
+   "conquista": "Passos silenciosos"
+  },
+  {
+   "nome": "Arena Dief",
+   "sobre": "Uma arena. Duas pessoas. A primeira a vencer três rounds.",
+   "modos": [
+    "contra o computador",
+    "contra outra pessoa"
+   ],
+   "moedas_por_vitoria": 35,
+   "mascote": "Null",
+   "chance_do_mascote": "0,5% por vitória válida; garantido em 140",
+   "vale_quando": "Vencer uma série difícil, sem abandono do rival",
+   "conquista": "Último em pé"
+  },
+  {
+   "nome": "Três em linha",
+   "sobre": "O clássico, com rodadas rápidas e rival à altura.",
+   "modos": [
+    "contra o computador",
+    "contra outra pessoa"
+   ],
+   "moedas_por_vitoria": 8,
+   "mascote": null,
+   "chance_do_mascote": null,
+   "vale_quando": "Vitória válida ou empate com todas as casas preenchidas",
+   "conquista": "Velha guarda"
+  },
+  {
+   "nome": "Paradoxo 001",
+   "sobre": "50 fases, 1 a 5 salas e desafios entre dimensões.",
+   "modos": [
+    "sozinho"
+   ],
+   "moedas_por_vitoria": 45,
+   "mascote": "001",
+   "chance_do_mascote": "0,25% por vitória válida; garantido em 200",
+   "vale_quando": "Concluir uma fase: cada fase conta como uma partida e pode liberar o 001",
+   "conquista": "Wubba Lubba Dub Dub"
+  }
+ ],
+ "temas": [
+  {
+   "nome": "Matrix",
+   "preco": 0,
+   "raridade": "padrão"
+  },
+  {
+   "nome": "Dief Nexus",
+   "preco": 700,
+   "raridade": "lendário"
+  },
+  {
+   "nome": "Aurora RGB",
+   "preco": 760,
+   "raridade": "lendário"
+  },
+  {
+   "nome": "Crimson Natal",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "nome": "Noite Ametista",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "nome": "Cyberpunk City",
+   "preco": 650,
+   "raridade": "épico"
+  },
+  {
+   "nome": "Orbital",
+   "preco": 620,
+   "raridade": "épico"
+  },
+  {
+   "nome": "Abissal",
+   "preco": 620,
+   "raridade": "épico"
+  },
+  {
+   "nome": "Solar Forge",
+   "preco": 610,
+   "raridade": "épico"
+  },
+  {
+   "nome": "Glacial",
+   "preco": 540,
+   "raridade": "raro"
+  },
+  {
+   "nome": "Sakura Neon",
+   "preco": 620,
+   "raridade": "épico"
+  },
+  {
+   "nome": "Jade Zen",
+   "preco": 540,
+   "raridade": "raro"
+  },
+  {
+   "nome": "Obsidian Gold",
+   "preco": 900,
+   "raridade": "supremo"
+  },
+  {
+   "nome": "Holo White",
+   "preco": 720,
+   "raridade": "lendário"
+  },
+  {
+   "nome": "Synthwave",
+   "preco": 650,
+   "raridade": "épico"
+  },
+  {
+   "nome": "Steampunk",
+   "preco": 620,
+   "raridade": "épico"
+  },
+  {
+   "nome": "Arcade Prism",
+   "preco": 580,
+   "raridade": "épico"
+  },
+  {
+   "nome": "Halloween Nebula",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "nome": "Celestial",
+   "preco": 780,
+   "raridade": "lendário"
+  },
+  {
+   "nome": "Titanium Tactical",
+   "preco": 530,
+   "raridade": "raro"
+  },
+  {
+   "nome": "Chroma Liquid",
+   "preco": 850,
+   "raridade": "lendário"
+  }
+ ],
+ "loja": [
+  {
+   "id": "theme_nexus",
+   "nome": "Tema Dief Nexus",
+   "tipo": "temas",
+   "preco": 700,
+   "raridade": "lendário"
+  },
+  {
+   "id": "theme_aurora",
+   "nome": "Tema Aurora RGB",
+   "tipo": "temas",
+   "preco": 760,
+   "raridade": "lendário"
+  },
+  {
+   "id": "theme_natal",
+   "nome": "Tema Crimson Natal",
+   "tipo": "temas",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_ametista",
+   "nome": "Tema Noite Ametista",
+   "tipo": "temas",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_cyberpunk",
+   "nome": "Tema Cyberpunk City",
+   "tipo": "temas",
+   "preco": 650,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_orbital",
+   "nome": "Tema Orbital",
+   "tipo": "temas",
+   "preco": 620,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_abissal",
+   "nome": "Tema Abissal",
+   "tipo": "temas",
+   "preco": 620,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_forja",
+   "nome": "Tema Solar Forge",
+   "tipo": "temas",
+   "preco": 610,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_glacial",
+   "nome": "Tema Glacial",
+   "tipo": "temas",
+   "preco": 540,
+   "raridade": "raro"
+  },
+  {
+   "id": "theme_sakura",
+   "nome": "Tema Sakura Neon",
+   "tipo": "temas",
+   "preco": 620,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_jade",
+   "nome": "Tema Jade Zen",
+   "tipo": "temas",
+   "preco": 540,
+   "raridade": "raro"
+  },
+  {
+   "id": "theme_obsidiana",
+   "nome": "Tema Obsidian Gold",
+   "tipo": "temas",
+   "preco": 900,
+   "raridade": "supremo"
+  },
+  {
+   "id": "theme_holo",
+   "nome": "Tema Holo White",
+   "tipo": "temas",
+   "preco": 720,
+   "raridade": "lendário"
+  },
+  {
+   "id": "theme_synthwave",
+   "nome": "Tema Synthwave",
+   "tipo": "temas",
+   "preco": 650,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_steampunk",
+   "nome": "Tema Steampunk",
+   "tipo": "temas",
+   "preco": 620,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_arcade",
+   "nome": "Tema Arcade Prism",
+   "tipo": "temas",
+   "preco": 580,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_halloween",
+   "nome": "Tema Halloween Nebula",
+   "tipo": "temas",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_celestial",
+   "nome": "Tema Celestial",
+   "tipo": "temas",
+   "preco": 780,
+   "raridade": "lendário"
+  },
+  {
+   "id": "theme_titanio",
+   "nome": "Tema Titanium Tactical",
+   "tipo": "temas",
+   "preco": 530,
+   "raridade": "raro"
+  },
+  {
+   "id": "theme_chroma",
+   "nome": "Tema Chroma Liquid",
+   "tipo": "temas",
+   "preco": 850,
+   "raridade": "lendário"
+  },
+  {
+   "id": "frame_chimarrao",
+   "nome": "Moldura Chimarrão",
+   "tipo": "molduras",
+   "preco": 120,
+   "raridade": "comum"
+  },
+  {
+   "id": "frame_matrix",
+   "nome": "Moldura Matrix",
+   "tipo": "molduras",
+   "preco": 160,
+   "raridade": "comum"
+  },
+  {
+   "id": "frame_neon",
+   "nome": "Moldura Neon Gamer",
+   "tipo": "molduras",
+   "preco": 200,
+   "raridade": "comum"
+  },
+  {
+   "id": "frame_gold",
+   "nome": "Moldura Ouro do Patrão",
+   "tipo": "molduras",
+   "preco": 320,
+   "raridade": "comum"
+  },
+  {
+   "id": "frame_firewall",
+   "nome": "Moldura Firewall",
+   "tipo": "molduras",
+   "preco": 260,
+   "raridade": "comum"
+  },
+  {
+   "id": "frame_frost",
+   "nome": "Moldura Geada Neon",
+   "tipo": "molduras",
+   "preco": 230,
+   "raridade": "comum"
+  },
+  {
+   "id": "frame_void",
+   "nome": "Moldura Vazio",
+   "tipo": "molduras",
+   "preco": 360,
+   "raridade": "comum"
+  },
+  {
+   "id": "frame_lenda",
+   "nome": "Moldura Lenda Campeira",
+   "tipo": "molduras",
+   "preco": 500,
+   "raridade": "comum"
+  },
+  {
+   "id": "badge_bah",
+   "nome": "Badge Bah",
+   "tipo": "badges",
+   "preco": 80,
+   "raridade": "comum"
+  },
+  {
+   "id": "badge_tche",
+   "nome": "Badge Tchê",
+   "tipo": "badges",
+   "preco": 90,
+   "raridade": "comum"
+  },
+  {
+   "id": "badge_raiz",
+   "nome": "Badge Raiz",
+   "tipo": "badges",
+   "preco": 110,
+   "raridade": "comum"
+  },
+  {
+   "id": "badge_vip",
+   "nome": "Badge VIP",
+   "tipo": "badges",
+   "preco": 240,
+   "raridade": "comum"
+  },
+  {
+   "id": "badge_247",
+   "nome": "Badge 24/7",
+   "tipo": "badges",
+   "preco": 180,
+   "raridade": "comum"
+  },
+  {
+   "id": "badge_bug_hunter",
+   "nome": "Badge Caçador de Bug",
+   "tipo": "badges",
+   "preco": 260,
+   "raridade": "comum"
+  },
+  {
+   "id": "badge_radio",
+   "nome": "Badge Rádio Dief",
+   "tipo": "badges",
+   "preco": 210,
+   "raridade": "comum"
+  },
+  {
+   "id": "badge_legend",
+   "nome": "Badge Lendário",
+   "tipo": "badges",
+   "preco": 520,
+   "raridade": "comum"
+  },
+  {
+   "id": "title_mateador",
+   "nome": "Título Mateador Oficial",
+   "tipo": "títulos",
+   "preco": 140,
+   "raridade": "comum"
+  },
+  {
+   "id": "title_matrix",
+   "nome": "Título Filho do Matrix",
+   "tipo": "títulos",
+   "preco": 180,
+   "raridade": "comum"
+  },
+  {
+   "id": "title_admin_energy",
+   "nome": "Título Energia de Admin",
+   "tipo": "títulos",
+   "preco": 220,
+   "raridade": "comum"
+  },
+  {
+   "id": "title_lenda",
+   "nome": "Título Lenda do Dief",
+   "tipo": "títulos",
+   "preco": 420,
+   "raridade": "comum"
+  },
+  {
+   "id": "title_guardiao",
+   "nome": "Título Guardião do Cofre",
+   "tipo": "títulos",
+   "preco": 260,
+   "raridade": "comum"
+  },
+  {
+   "id": "title_chefia",
+   "nome": "Título Chefia do Galpão",
+   "tipo": "títulos",
+   "preco": 300,
+   "raridade": "comum"
+  },
+  {
+   "id": "title_bugador",
+   "nome": "Título Bugador Oficial",
+   "tipo": "títulos",
+   "preco": 190,
+   "raridade": "comum"
+  },
+  {
+   "id": "title_radioman",
+   "nome": "Título Voz do Rádio",
+   "tipo": "títulos",
+   "preco": 280,
+   "raridade": "comum"
+  },
+  {
+   "id": "name_greenfire",
+   "nome": "Nome Fogo Verde",
+   "tipo": "efeitos de nome",
+   "preco": 260,
+   "raridade": "comum"
+  },
+  {
+   "id": "name_cyber",
+   "nome": "Nome Cyber",
+   "tipo": "efeitos de nome",
+   "preco": 300,
+   "raridade": "comum"
+  },
+  {
+   "id": "name_gold",
+   "nome": "Nome Dourado",
+   "tipo": "efeitos de nome",
+   "preco": 380,
+   "raridade": "comum"
+  },
+  {
+   "id": "name_ice",
+   "nome": "Nome Gelo",
+   "tipo": "efeitos de nome",
+   "preco": 260,
+   "raridade": "comum"
+  },
+  {
+   "id": "name_shadow",
+   "nome": "Nome Sombra",
+   "tipo": "efeitos de nome",
+   "preco": 340,
+   "raridade": "comum"
+  },
+  {
+   "id": "name_rainbow",
+   "nome": "Nome Arco Neon",
+   "tipo": "efeitos de nome",
+   "preco": 520,
+   "raridade": "comum"
+  },
+  {
+   "id": "theme_matrix_gaucha",
+   "nome": "Tema Matrix Gaúcha",
+   "tipo": "temas",
+   "preco": 650,
+   "raridade": "lendário"
+  },
+  {
+   "id": "theme_chimarrao_cyberpunk",
+   "nome": "Tema Chimarrão Cyberpunk",
+   "tipo": "temas",
+   "preco": 620,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_rgb_gamer",
+   "nome": "Tema RGB Gamer",
+   "tipo": "temas",
+   "preco": 720,
+   "raridade": "lendário"
+  },
+  {
+   "id": "theme_neon_roxo",
+   "nome": "Tema Neon Roxo",
+   "tipo": "temas",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_fogo_campeiro",
+   "nome": "Tema Fogo Campeiro",
+   "tipo": "temas",
+   "preco": 610,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_gelo_tech",
+   "nome": "Tema Gelo Tech",
+   "tipo": "temas",
+   "preco": 540,
+   "raridade": "raro"
+  },
+  {
+   "id": "theme_ouro_supremo",
+   "nome": "Tema Ouro Supremo",
+   "tipo": "temas",
+   "preco": 900,
+   "raridade": "supremo"
+  },
+  {
+   "id": "theme_cafe_noturno",
+   "nome": "Tema Café Noturno",
+   "tipo": "temas",
+   "preco": 520,
+   "raridade": "raro"
+  },
+  {
+   "id": "theme_nego_drama_ia",
+   "nome": "Tema Nego Drama IA",
+   "tipo": "temas",
+   "preco": 820,
+   "raridade": "lendário"
+  },
+  {
+   "id": "theme_discord_dark_pro",
+   "nome": "Tema Discord Dark Pro",
+   "tipo": "temas",
+   "preco": 500,
+   "raridade": "raro"
+  },
+  {
+   "id": "theme_red_alert",
+   "nome": "Tema Red Alert",
+   "tipo": "temas",
+   "preco": 570,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_aurora_rgb",
+   "nome": "Tema Aurora RGB",
+   "tipo": "temas",
+   "preco": 760,
+   "raridade": "lendário"
+  },
+  {
+   "id": "theme_minimal_pro",
+   "nome": "Tema Minimal Pro",
+   "tipo": "temas",
+   "preco": 430,
+   "raridade": "raro"
+  },
+  {
+   "id": "theme_oled",
+   "nome": "Tema Modo OLED",
+   "tipo": "temas",
+   "preco": 480,
+   "raridade": "raro"
+  },
+  {
+   "id": "theme_admin_supremo",
+   "nome": "Tema Secreto Admin Supremo",
+   "tipo": "temas",
+   "preco": 9999,
+   "raridade": "supremo"
+  },
+  {
+   "id": "theme_tropeiro_neon",
+   "nome": "Tema Tropeiro Neon",
+   "tipo": "temas",
+   "preco": 590,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_galpao_hacker",
+   "nome": "Tema Galpão Hacker",
+   "tipo": "temas",
+   "preco": 570,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_arena_esports",
+   "nome": "Tema Arena E-Sports",
+   "tipo": "temas",
+   "preco": 630,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_cyber_rodeio",
+   "nome": "Tema Cyber Rodeio",
+   "tipo": "temas",
+   "preco": 650,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_noite_poa",
+   "nome": "Tema Noite Em Porto Alegre",
+   "tipo": "temas",
+   "preco": 520,
+   "raridade": "raro"
+  },
+  {
+   "id": "theme_tempestade_rgb",
+   "nome": "Tema Tempestade RGB",
+   "tipo": "temas",
+   "preco": 780,
+   "raridade": "lendário"
+  },
+  {
+   "id": "theme_cristal_gamer",
+   "nome": "Tema Cristal Gamer",
+   "tipo": "temas",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_inferno_digital",
+   "nome": "Tema Inferno Digital",
+   "tipo": "temas",
+   "preco": 640,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_toxic_green",
+   "nome": "Tema Toxic Green",
+   "tipo": "temas",
+   "preco": 580,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_vaporwave_gaucho",
+   "nome": "Tema Vaporwave Gaúcho",
+   "tipo": "temas",
+   "preco": 620,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_hacker_branco",
+   "nome": "Tema Hacker Branco",
+   "tipo": "temas",
+   "preco": 500,
+   "raridade": "raro"
+  },
+  {
+   "id": "theme_carbono_pro",
+   "nome": "Tema Carbono Pro",
+   "tipo": "temas",
+   "preco": 530,
+   "raridade": "raro"
+  },
+  {
+   "id": "theme_lendario_dief",
+   "nome": "Tema Lendário Dief",
+   "tipo": "temas",
+   "preco": 850,
+   "raridade": "lendário"
+  },
+  {
+   "id": "theme_cafe_supremo",
+   "nome": "Tema Café Supremo",
+   "tipo": "temas",
+   "preco": 620,
+   "raridade": "épico"
+  },
+  {
+   "id": "theme_neon_selva",
+   "nome": "Tema Neon Selva",
+   "tipo": "temas",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "id": "kit_matrix_gaucha",
+   "nome": "Kit Matrix Gaúcha",
+   "tipo": "kits",
+   "preco": 1400,
+   "raridade": "lendário"
+  },
+  {
+   "id": "kit_supremo_ouro",
+   "nome": "Kit Supremo Ouro",
+   "tipo": "kits",
+   "preco": 1800,
+   "raridade": "supremo"
+  },
+  {
+   "id": "kit_nego_drama_ia",
+   "nome": "Kit Nego Drama IA",
+   "tipo": "kits",
+   "preco": 1600,
+   "raridade": "lendário"
+  },
+  {
+   "id": "kit_fogo_campeiro",
+   "nome": "Kit Fogo Campeiro",
+   "tipo": "kits",
+   "preco": 1300,
+   "raridade": "épico"
+  },
+  {
+   "id": "kit_gelo_tech",
+   "nome": "Kit Gelo Tech",
+   "tipo": "kits",
+   "preco": 1200,
+   "raridade": "épico"
+  },
+  {
+   "id": "kit_rgb_caotico",
+   "nome": "Kit RGB Caótico",
+   "tipo": "kits",
+   "preco": 1700,
+   "raridade": "lendário"
+  },
+  {
+   "id": "kit_minimal_elite",
+   "nome": "Kit Minimal Elite",
+   "tipo": "kits",
+   "preco": 900,
+   "raridade": "raro"
+  },
+  {
+   "id": "kit_admin_supremo",
+   "nome": "Kit Admin Supremo",
+   "tipo": "kits",
+   "preco": 2500,
+   "raridade": "supremo"
+  },
+  {
+   "id": "kit_fundador",
+   "nome": "Kit Fundador",
+   "tipo": "kits",
+   "preco": 2200,
+   "raridade": "supremo"
+  },
+  {
+   "id": "kit_bug_hunter",
+   "nome": "Kit Bug Hunter",
+   "tipo": "kits",
+   "preco": 1100,
+   "raridade": "épico"
+  },
+  {
+   "id": "frame_rgb_spin",
+   "nome": "Moldura RGB Giratória",
+   "tipo": "molduras",
+   "preco": 620,
+   "raridade": "lendário"
+  },
+  {
+   "id": "frame_plasma_rgb",
+   "nome": "Moldura Plasma RGB",
+   "tipo": "molduras",
+   "preco": 680,
+   "raridade": "lendário"
+  },
+  {
+   "id": "frame_circuit_ia",
+   "nome": "Moldura Circuito IA",
+   "tipo": "molduras",
+   "preco": 520,
+   "raridade": "épico"
+  },
+  {
+   "id": "frame_ouro_liquido",
+   "nome": "Moldura Ouro Líquido",
+   "tipo": "molduras",
+   "preco": 700,
+   "raridade": "lendário"
+  },
+  {
+   "id": "frame_fogo_giratorio",
+   "nome": "Moldura Fogo Giratório",
+   "tipo": "molduras",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "id": "frame_gelo_quebrado",
+   "nome": "Moldura Gelo Quebrado",
+   "tipo": "molduras",
+   "preco": 500,
+   "raridade": "épico"
+  },
+  {
+   "id": "frame_neon_pulse",
+   "nome": "Moldura Neon Pulse",
+   "tipo": "molduras",
+   "preco": 540,
+   "raridade": "épico"
+  },
+  {
+   "id": "frame_glitch_roxo",
+   "nome": "Moldura Glitch Roxo",
+   "tipo": "molduras",
+   "preco": 520,
+   "raridade": "épico"
+  },
+  {
+   "id": "frame_cafe_premium",
+   "nome": "Moldura Café Premium",
+   "tipo": "molduras",
+   "preco": 460,
+   "raridade": "raro"
+  },
+  {
+   "id": "frame_metal_carbono",
+   "nome": "Moldura Metal Carbono",
+   "tipo": "molduras",
+   "preco": 480,
+   "raridade": "raro"
+  },
+  {
+   "id": "frame_energia_verde",
+   "nome": "Moldura Energia Verde",
+   "tipo": "molduras",
+   "preco": 520,
+   "raridade": "épico"
+  },
+  {
+   "id": "frame_cristal_diamante",
+   "nome": "Moldura Cristal Diamante",
+   "tipo": "molduras",
+   "preco": 650,
+   "raridade": "lendário"
+  },
+  {
+   "id": "frame_raio_eletrico",
+   "nome": "Moldura Raio Elétrico",
+   "tipo": "molduras",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "id": "frame_codigo_binario",
+   "nome": "Moldura Código Binário",
+   "tipo": "molduras",
+   "preco": 430,
+   "raridade": "raro"
+  },
+  {
+   "id": "frame_aura_fantasma",
+   "nome": "Moldura Aura Fantasma",
+   "tipo": "molduras",
+   "preco": 520,
+   "raridade": "épico"
+  },
+  {
+   "id": "frame_invisivel_premium",
+   "nome": "Moldura Invisível Premium",
+   "tipo": "molduras",
+   "preco": 400,
+   "raridade": "raro"
+  },
+  {
+   "id": "frame_chimarrao_plus",
+   "nome": "Moldura Chimarrão Plus",
+   "tipo": "molduras",
+   "preco": 420,
+   "raridade": "raro"
+  },
+  {
+   "id": "frame_nego_drama_ia",
+   "nome": "Moldura Nego Drama IA",
+   "tipo": "molduras",
+   "preco": 650,
+   "raridade": "lendário"
+  },
+  {
+   "id": "badge_fundador",
+   "nome": "Badge Fundador",
+   "tipo": "badges",
+   "preco": 900,
+   "raridade": "supremo"
+  },
+  {
+   "id": "badge_admin_supremo",
+   "nome": "Badge Admin Supremo",
+   "tipo": "badges",
+   "preco": 9999,
+   "raridade": "supremo"
+  },
+  {
+   "id": "badge_lenda_painel",
+   "nome": "Badge Lenda Do Painel",
+   "tipo": "badges",
+   "preco": 760,
+   "raridade": "lendário"
+  },
+  {
+   "id": "badge_tche_dos_tches",
+   "nome": "Badge Tchê Dos Tchês",
+   "tipo": "badges",
+   "preco": 620,
+   "raridade": "lendário"
+  },
+  {
+   "id": "badge_gamer_raiz",
+   "nome": "Badge Gamer Raiz",
+   "tipo": "badges",
+   "preco": 390,
+   "raridade": "épico"
+  },
+  {
+   "id": "badge_beta_tester",
+   "nome": "Badge Beta Tester",
+   "tipo": "badges",
+   "preco": 420,
+   "raridade": "épico"
+  },
+  {
+   "id": "badge_membro_vip",
+   "nome": "Badge Membro VIP",
+   "tipo": "badges",
+   "preco": 480,
+   "raridade": "épico"
+  },
+  {
+   "id": "badge_parceiro",
+   "nome": "Badge Parceiro",
+   "tipo": "badges",
+   "preco": 450,
+   "raridade": "épico"
+  },
+  {
+   "id": "badge_veterano",
+   "nome": "Badge Veterano",
+   "tipo": "badges",
+   "preco": 520,
+   "raridade": "épico"
+  },
+  {
+   "id": "badge_guardiao_cofre",
+   "nome": "Badge Guardião Do Cofre",
+   "tipo": "badges",
+   "preco": 470,
+   "raridade": "épico"
+  },
+  {
+   "id": "badge_piloto_overlay",
+   "nome": "Badge Piloto Do Overlay",
+   "tipo": "badges",
+   "preco": 500,
+   "raridade": "épico"
+  },
+  {
+   "id": "badge_cacador_fps",
+   "nome": "Badge Caçador De FPS",
+   "tipo": "badges",
+   "preco": 520,
+   "raridade": "épico"
+  },
+  {
+   "id": "badge_mestre_tickets",
+   "nome": "Badge Mestre Dos Tickets",
+   "tipo": "badges",
+   "preco": 540,
+   "raridade": "épico"
+  },
+  {
+   "id": "badge_nego_approved",
+   "nome": "Badge Nego Drama Approved",
+   "tipo": "badges",
+   "preco": 700,
+   "raridade": "lendário"
+  },
+  {
+   "id": "title_dono_galpao",
+   "nome": "Título Dono Do Galpão",
+   "tipo": "títulos",
+   "preco": 520,
+   "raridade": "épico"
+  },
+  {
+   "id": "title_lenda_viva",
+   "nome": "Título Lenda Viva",
+   "tipo": "títulos",
+   "preco": 680,
+   "raridade": "lendário"
+  },
+  {
+   "id": "title_tche_supremo",
+   "nome": "Título Tchê Supremo",
+   "tipo": "títulos",
+   "preco": 760,
+   "raridade": "lendário"
+  },
+  {
+   "id": "title_operador_matrix",
+   "nome": "Título Operador Matrix",
+   "tipo": "títulos",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "id": "title_veterano_dief",
+   "nome": "Título Veterano Dief",
+   "tipo": "títulos",
+   "preco": 500,
+   "raridade": "épico"
+  },
+  {
+   "id": "title_beta_lendario",
+   "nome": "Título Beta Lendário",
+   "tipo": "títulos",
+   "preco": 620,
+   "raridade": "lendário"
+  },
+  {
+   "id": "title_membro_elite",
+   "nome": "Título Membro De Elite",
+   "tipo": "títulos",
+   "preco": 580,
+   "raridade": "épico"
+  },
+  {
+   "id": "title_sem_freio",
+   "nome": "Título Sem Freio Desde Sempre",
+   "tipo": "títulos",
+   "preco": 650,
+   "raridade": "lendário"
+  },
+  {
+   "id": "tag_pilchado",
+   "nome": "Tag Pilchado",
+   "tipo": "etiquetas",
+   "preco": 260,
+   "raridade": "raro"
+  },
+  {
+   "id": "tag_vivente_raiz",
+   "nome": "Tag Vivente Raiz",
+   "tipo": "etiquetas",
+   "preco": 320,
+   "raridade": "raro"
+  },
+  {
+   "id": "tag_cria_do_dief",
+   "nome": "Tag Cria Do Dief",
+   "tipo": "etiquetas",
+   "preco": 420,
+   "raridade": "épico"
+  },
+  {
+   "id": "tag_fps_hunter",
+   "nome": "Tag FPS Hunter",
+   "tipo": "etiquetas",
+   "preco": 460,
+   "raridade": "épico"
+  },
+  {
+   "id": "tag_matrix_club",
+   "nome": "Tag Matrix Club",
+   "tipo": "etiquetas",
+   "preco": 520,
+   "raridade": "épico"
+  },
+  {
+   "id": "tag_tropa_nego",
+   "nome": "Tag Tropa Do Nego",
+   "tipo": "etiquetas",
+   "preco": 580,
+   "raridade": "lendário"
+  },
+  {
+   "id": "tag_lenda_gaucha",
+   "nome": "Tag Lenda Gaúcha",
+   "tipo": "etiquetas",
+   "preco": 720,
+   "raridade": "lendário"
+  },
+  {
+   "id": "tag_supremo_rgb",
+   "nome": "Tag Supremo RGB",
+   "tipo": "etiquetas",
+   "preco": 990,
+   "raridade": "supremo"
+  },
+  {
+   "id": "name_rgb_wave",
+   "nome": "Nome RGB Wave",
+   "tipo": "efeitos de nome",
+   "preco": 700,
+   "raridade": "lendário"
+  },
+  {
+   "id": "name_neon_breathing",
+   "nome": "Nome Neon Breathing",
+   "tipo": "efeitos de nome",
+   "preco": 520,
+   "raridade": "épico"
+  },
+  {
+   "id": "name_matrix_rain",
+   "nome": "Nome Matrix Rain",
+   "tipo": "efeitos de nome",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "id": "name_glitch_error",
+   "nome": "Nome Glitch Error",
+   "tipo": "efeitos de nome",
+   "preco": 580,
+   "raridade": "épico"
+  },
+  {
+   "id": "name_gold_shine",
+   "nome": "Nome Gold Shine",
+   "tipo": "efeitos de nome",
+   "preco": 680,
+   "raridade": "lendário"
+  },
+  {
+   "id": "name_fire_burn",
+   "nome": "Nome Fire Burn",
+   "tipo": "efeitos de nome",
+   "preco": 540,
+   "raridade": "épico"
+  },
+  {
+   "id": "name_ice_glow",
+   "nome": "Nome Ice Glow",
+   "tipo": "efeitos de nome",
+   "preco": 500,
+   "raridade": "épico"
+  },
+  {
+   "id": "name_cyber_scan",
+   "nome": "Nome Cyber Scan",
+   "tipo": "efeitos de nome",
+   "preco": 540,
+   "raridade": "épico"
+  },
+  {
+   "id": "name_terminal_blink",
+   "nome": "Nome Terminal Blink",
+   "tipo": "efeitos de nome",
+   "preco": 430,
+   "raridade": "raro"
+  },
+  {
+   "id": "name_holograma",
+   "nome": "Nome Holograma",
+   "tipo": "efeitos de nome",
+   "preco": 620,
+   "raridade": "lendário"
+  },
+  {
+   "id": "name_plasma_pulse",
+   "nome": "Nome Plasma Pulse",
+   "tipo": "efeitos de nome",
+   "preco": 620,
+   "raridade": "lendário"
+  },
+  {
+   "id": "name_lightning",
+   "nome": "Nome Lightning Flicker",
+   "tipo": "efeitos de nome",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "id": "name_shadow_pro",
+   "nome": "Nome Shadow Pro",
+   "tipo": "efeitos de nome",
+   "preco": 480,
+   "raridade": "raro"
+  },
+  {
+   "id": "name_cafe_glow",
+   "nome": "Nome Café Glow",
+   "tipo": "efeitos de nome",
+   "preco": 500,
+   "raridade": "épico"
+  },
+  {
+   "id": "name_supremo_crown",
+   "nome": "Nome Supremo Crown",
+   "tipo": "efeitos de nome",
+   "preco": 950,
+   "raridade": "supremo"
+  },
+  {
+   "id": "name_nego_drama",
+   "nome": "Nome Especial Nego Drama",
+   "tipo": "efeitos de nome",
+   "preco": 760,
+   "raridade": "lendário"
+  },
+  {
+   "id": "profile_aura_rgb",
+   "nome": "Aura RGB No Perfil",
+   "tipo": "efeitos de perfil",
+   "preco": 650,
+   "raridade": "lendário"
+  },
+  {
+   "id": "profile_aura_matrix",
+   "nome": "Aura Verde Matrix",
+   "tipo": "efeitos de perfil",
+   "preco": 520,
+   "raridade": "épico"
+  },
+  {
+   "id": "profile_aura_gold",
+   "nome": "Aura Dourada",
+   "tipo": "efeitos de perfil",
+   "preco": 620,
+   "raridade": "lendário"
+  },
+  {
+   "id": "profile_particles",
+   "nome": "Partículas Discretas No Perfil",
+   "tipo": "efeitos de perfil",
+   "preco": 580,
+   "raridade": "épico"
+  },
+  {
+   "id": "profile_banner_matrix",
+   "nome": "Banner Animado Matrix",
+   "tipo": "efeitos de perfil",
+   "preco": 720,
+   "raridade": "lendário"
+  },
+  {
+   "id": "profile_setup_gamer",
+   "nome": "Card Setup Gamer No Perfil",
+   "tipo": "efeitos de perfil",
+   "preco": 500,
+   "raridade": "épico"
+  },
+  {
+   "id": "chat_bubble_rgb",
+   "nome": "Bolha De Mensagem RGB",
+   "tipo": "balões de conversa",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "id": "chat_bubble_gold",
+   "nome": "Bolha Dourada VIP",
+   "tipo": "balões de conversa",
+   "preco": 620,
+   "raridade": "lendário"
+  },
+  {
+   "id": "chat_bubble_matrix",
+   "nome": "Bolha Matrix",
+   "tipo": "balões de conversa",
+   "preco": 480,
+   "raridade": "épico"
+  },
+  {
+   "id": "chat_bubble_fire",
+   "nome": "Bolha Fogo",
+   "tipo": "balões de conversa",
+   "preco": 500,
+   "raridade": "épico"
+  },
+  {
+   "id": "chat_bubble_ice",
+   "nome": "Bolha Gelo",
+   "tipo": "balões de conversa",
+   "preco": 480,
+   "raridade": "épico"
+  },
+  {
+   "id": "chat_bubble_cyber",
+   "nome": "Bolha Cyber",
+   "tipo": "balões de conversa",
+   "preco": 520,
+   "raridade": "épico"
+  },
+  {
+   "id": "chat_bubble_glass",
+   "nome": "Bolha Vidro Fosco",
+   "tipo": "balões de conversa",
+   "preco": 430,
+   "raridade": "raro"
+  },
+  {
+   "id": "chat_border_neon",
+   "nome": "Mensagem Com Borda Neon",
+   "tipo": "balões de conversa",
+   "preco": 580,
+   "raridade": "épico"
+  },
+  {
+   "id": "sound_msg_chimarrao",
+   "nome": "Timbre Chimarrão",
+   "tipo": "sons",
+   "preco": 300,
+   "raridade": "raro"
+  },
+  {
+   "id": "sound_notify_radio",
+   "nome": "Timbre Rádio Dief",
+   "tipo": "sons",
+   "preco": 360,
+   "raridade": "raro"
+  },
+  {
+   "id": "sound_neon_click",
+   "nome": "Timbre Neon",
+   "tipo": "sons",
+   "preco": 340,
+   "raridade": "raro"
+  },
+  {
+   "id": "sticker_nego_drama",
+   "nome": "Figurinhas Animadas Nego Drama",
+   "tipo": "figurinhas",
+   "preco": 280,
+   "raridade": "raro"
+  },
+  {
+   "id": "sticker_gaucho_tech",
+   "nome": "Figurinhas Animadas Gamer",
+   "tipo": "figurinhas",
+   "preco": 520,
+   "raridade": "épico"
+  },
+  {
+   "id": "gamer_hud_theme",
+   "nome": "HUD Gamer No Perfil",
+   "tipo": "insígnias gamer",
+   "preco": 540,
+   "raridade": "épico"
+  },
+  {
+   "id": "gamer_overlay_rgb",
+   "nome": "Overlay Visual RGB",
+   "tipo": "insígnias gamer",
+   "preco": 640,
+   "raridade": "lendário"
+  },
+  {
+   "id": "gamer_fps_hunter",
+   "nome": "Insígnia FPS Hunter",
+   "tipo": "insígnias gamer",
+   "preco": 520,
+   "raridade": "épico"
+  },
+  {
+   "id": "gamer_modo_turbo",
+   "nome": "Badge Modo Turbo",
+   "tipo": "insígnias gamer",
+   "preco": 440,
+   "raridade": "épico"
+  },
+  {
+   "id": "gamer_pc_brabo",
+   "nome": "Badge PC Brabo",
+   "tipo": "insígnias gamer",
+   "preco": 460,
+   "raridade": "épico"
+  },
+  {
+   "id": "gamer_low_latency",
+   "nome": "Badge Low Latency",
+   "tipo": "insígnias gamer",
+   "preco": 480,
+   "raridade": "épico"
+  },
+  {
+   "id": "progress_login_daily",
+   "nome": "Insígnia Presença Diária",
+   "tipo": "insígnias de progresso",
+   "preco": 250,
+   "raridade": "comum"
+  },
+  {
+   "id": "progress_weekly_bonus",
+   "nome": "Insígnia Semana Completa",
+   "tipo": "insígnias de progresso",
+   "preco": 420,
+   "raridade": "raro"
+  },
+  {
+   "id": "progress_xp_boost",
+   "nome": "Insígnia Energia XP",
+   "tipo": "insígnias de progresso",
+   "preco": 620,
+   "raridade": "épico"
+  },
+  {
+   "id": "progress_missao_diaria",
+   "nome": "Insígnia Missão Diária",
+   "tipo": "insígnias de progresso",
+   "preco": 520,
+   "raridade": "épico"
+  },
+  {
+   "id": "progress_bau_semanal",
+   "nome": "Insígnia Colecionador",
+   "tipo": "insígnias de progresso",
+   "preco": 650,
+   "raridade": "lendário"
+  },
+  {
+   "id": "event_sao_joao",
+   "nome": "Evento São João Cyber",
+   "tipo": "selos de evento",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "id": "event_natal_matrix",
+   "nome": "Evento Natal Matrix",
+   "tipo": "selos de evento",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "id": "event_halloween_neon",
+   "nome": "Evento Halloween Neon",
+   "tipo": "selos de evento",
+   "preco": 560,
+   "raridade": "épico"
+  },
+  {
+   "id": "event_semana_gamer",
+   "nome": "Evento Semana Gamer",
+   "tipo": "selos de evento",
+   "preco": 600,
+   "raridade": "épico"
+  },
+  {
+   "id": "secret_codigo_cofre",
+   "nome": "Selo Guardião Secreto",
+   "tipo": "selos de evento",
+   "preco": 900,
+   "raridade": "lendário"
+  },
+  {
+   "id": "mascot_nego_corner",
+   "nome": "Mini Nego Drama No Canto",
+   "tipo": "efeitos de perfil",
+   "preco": 800,
+   "raridade": "lendário"
+  }
+ ],
+ "tipos_da_loja": {
+  "molduras": "Contorno da foto no perfil e nas conversas.",
+  "badges": "Selo exibido junto ao seu nome.",
+  "títulos": "Título no perfil e nas conversas.",
+  "etiquetas": "Etiqueta na apresentação do perfil.",
+  "efeitos de nome": "Acabamento colorido no nome das conversas.",
+  "efeitos de perfil": "Iluminação e acabamento da sua foto e do banner.",
+  "balões de conversa": "Acabamento das suas mensagens.",
+  "sons": "Timbre dos sons do painel; respeita seu volume e modo silencioso.",
+  "figurinhas": "Três figurinhas visuais animadas para os chats. Insira no campo e envie quando quiser.",
+  "insígnias gamer": "Insígnia gamer na apresentação do perfil. Não altera desempenho.",
+  "insígnias de progresso": "Insígnia visual no perfil. Não concede XP, moedas ou bônus.",
+  "selos de evento": "Selo temático na apresentação do perfil.",
+  "temas": "Paleta aplicada ao painel inteiro.",
+  "kits": "Conjunto de itens; aplica tema e acabamentos juntos."
+ }
+}

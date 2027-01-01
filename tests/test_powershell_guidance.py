@@ -1,4 +1,5 @@
 import json
+import os
 import threading
 import time
 import unittest
@@ -16,23 +17,27 @@ class ShellTests(unittest.TestCase):
     def setUp(self):
         self.patches=[patch.object(confirm,'_pending',None),patch.object(confirm,'_show_cb',Mock()),
             patch.object(confirm,'_hide_cb',Mock()),patch.object(confirm,'_log_cb',Mock()),patch.object(service,'_jobs',{})]
+        if os.name!='nt':self.patches.append(patch.object(service,'executable',return_value='powershell.exe'))
         for item in self.patches:item.start()
 
     def tearDown(self):
         for item in reversed(self.patches):item.stop()
 
+    @unittest.skipUnless(os.name=='nt','exige o PowerShell do Windows')
     def test_real_hidden_shell_unicode_and_exit_status(self):
         result=service.run_script("Write-Output 'DIEF JARVIS ação local'",5)
         self.assertTrue(result['ok']);self.assertIn('ação local',result['stdout'])
         failed=service.run_script('exit 7',5)
         self.assertFalse(failed['ok']);self.assertEqual(failed['exit_code'],7)
 
+    @unittest.skipUnless(os.name=='nt','exige o PowerShell do Windows')
     def test_real_timeout_and_output_limit(self):
         result=service.run_script('Start-Sleep -Seconds 5',1)
         self.assertFalse(result['ok']);self.assertTrue(result['uncertain'])
         result=service.run_script("Write-Output ('x' * 20000)",5)
         self.assertTrue(result['truncated']);self.assertLessEqual(len(result['stdout']),12000)
 
+    @unittest.skipUnless(os.name=='nt','exige o PowerShell do Windows')
     def test_real_child_inherits_current_token_and_has_no_window(self):
         with patch.object(service.subprocess,'Popen',wraps=service.subprocess.Popen) as spawn:
             result=service.run_script("[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)",5)
@@ -42,12 +47,34 @@ class ShellTests(unittest.TestCase):
         self.assertIn('-NonInteractive',args);self.assertIn('-NoProfile',args)
         self.assertEqual(spawn.call_args.kwargs['creationflags'],service.subprocess.CREATE_NO_WINDOW)
 
-    def test_admin_execution_is_direct_without_confirmation(self):
-        with patch.object(service,'is_admin',return_value=True),patch.object(service,'run_script',return_value={'ok':True,'stdout':'teste'}) as run,patch.object(confirm,'request') as request:
+    def test_read_only_query_runs_directly_without_elevation(self):
+        with patch.object(service,'is_admin',return_value=False),patch.object(service,'run_script',return_value={'ok':True,'stdout':'teste'}) as run,patch.object(confirm,'request') as request:
             result=service.execute('Get-Date')
             self.assertTrue(result['completed']);self.assertTrue(result['ok'])
             self.assertFalse(result['confirmation_required']);self.assertEqual(result['state'],'finished')
             run.assert_called_once_with('Get-Date',10,result['job_id']);request.assert_not_called()
+
+    def test_classifier_is_conservative(self):
+        for command in ('Get-Date','Get-Process | Sort-Object CPU -Descending | Select-Object -First 5 Name,CPU','Get-ChildItem "C:/Minha Pasta"','get-service spooler | fl'):
+            self.assertTrue(service.reads_only(command),command)
+        for command in ('Remove-Item x','Get-Date; Remove-Item x','Get-Date | Remove-Item','Get-Content senha.txt','Get-Clipboard','Get-Date > x.txt','Get-Process | Where-Object {Remove-Item x}',
+                'Get-ChildItem (Remove-Item x)','Get-Date & calc','Get-Date\nRemove-Item x','Get-ChildItem \\\\servidor\\pasta','Get-Service -ComputerName pc','Get-CimInstance Win32_Process -Comp pc','Get-Process | Stop-Process','Get-Date | iex','| Get-Date','Get-ChildItem $env:TEMP'):
+            self.assertFalse(service.reads_only(command),command)
+
+    def test_changing_command_waits_for_the_click_and_shows_everything(self):
+        with patch.object(service,'is_admin',return_value=False),patch.object(service,'run_script',return_value={'ok':True,'stdout':'feito'}) as run:
+            result=service.execute('Stop-Service Spooler')
+            self.assertFalse(result['ok']);self.assertTrue(result['pending_confirmation']);run.assert_not_called()
+            self.assertIn('Stop-Service Spooler',confirm._show_cb.call_args.args[1])
+            self.assertEqual(service.result(result['job_id'])['state'],'awaiting_confirmation')
+            confirm.resolve(True);until=time.monotonic()+2
+            while service.result(result['job_id'])['state']!='finished' and time.monotonic()<until:time.sleep(.01)
+            self.assertEqual(service.result(result['job_id'])['result']['stdout'],'feito');run.assert_called_once()
+
+    def test_refused_command_never_runs(self):
+        with patch.object(service,'run_script') as run:
+            result=service.execute('Remove-Item x');confirm.resolve(False)
+            self.assertEqual(service.result(result['job_id'])['state'],'cancelled');run.assert_not_called()
 
     def test_history_read_does_not_reexecute_or_mutate_result(self):
         with patch.object(service,'is_admin',return_value=True),patch.object(service,'run_script',return_value={'ok':True,'stdout':'teste'}) as run:
@@ -58,20 +85,16 @@ class ShellTests(unittest.TestCase):
             self.assertEqual(service.result(prepared['job_id'])['result']['stdout'],'teste')
             run.assert_called_once()
 
-    def test_elevation_must_be_real_and_script_valid(self):
-        with patch.object(service,'is_admin',return_value=False),patch.object(service,'run_script') as run:
-            with self.assertRaises(ValueError):service.execute('Get-Date')
-            run.assert_not_called()
-        with patch.object(service,'is_admin',return_value=True):
-            for command in ('',None,{},'x'*8193,'Get-Date\x00','Get-Date\u202e'):
-                with self.assertRaises(ValueError):service.execute(command)
+    def test_script_must_be_valid(self):
+        for command in ('',None,{},'x'*8193,'Get-Date\x00','Get-Date\u202e'):
+            with self.assertRaises(ValueError):service.execute(command)
 
-    def test_multiline_and_longer_commands_no_ui_no_second_permission(self):
+    def test_without_screen_only_reading_is_possible(self):
         command="Write-Output 'ação'\n"+'# documento solicitado\n'*20+"\tGet-Date"
-        with patch.object(confirm,'_show_cb',None),patch.object(service,'is_admin',return_value=True),patch.object(service,'run_script',return_value={'ok':True}) as run:
-            result=service.execute(command,120)
-            self.assertTrue(result['ok']);self.assertTrue(result['completed'])
-            run.assert_called_once_with(command,120,result['job_id'])
+        with patch.object(confirm,'_show_cb',None),patch.object(service,'run_script',return_value={'ok':True}) as run:
+            with self.assertRaises(ValueError):service.execute(command,120)
+            run.assert_not_called();self.assertEqual(service._jobs,{})
+            self.assertTrue(service.execute('Get-Date',120)['ok'])
 
     def test_pending_confirmation_cannot_be_replaced(self):
         first=Mock();second=Mock()
@@ -125,17 +148,15 @@ class ShellTests(unittest.TestCase):
             with self.assertRaises(ValueError):service.execute('Get-Date')
             run.assert_not_called()
 
-    def test_status_and_tool_declaration_agree_on_direct_execution(self):
+    def test_status_tool_and_prompt_agree_on_confirmation(self):
         from actions.powershell_control import TOOL,powershell_control
-        with patch.object(service,'is_admin',return_value=True):
+        with patch.object(service,'is_admin',return_value=False):
             result=json.loads(powershell_control({'action':'status'}))
-        self.assertTrue(result['admin']);self.assertFalse(result['confirmation_required'])
-        self.assertEqual(result['execution_mode'],'direct');self.assertTrue(result['hidden'])
-        self.assertIn('SEM nova confirmação',TOOL['description'])
-        guide=execution_guide('use powershell')
-        self.assertIn('sem nova confirmação',guide['steps'])
+        self.assertFalse(result['admin']);self.assertTrue(result['confirmation_required']);self.assertTrue(result['read_only_queries_are_direct']);self.assertTrue(result['hidden'])
         prompt=(Path(__file__).resolve().parents[1]/'core/prompt.txt').read_text(encoding='utf-8')
-        self.assertIn('SEM outra confirmação',prompt)
+        self.assertIn('pending_confirmation',TOOL['description']);self.assertIn('pending_confirmation',prompt)
+        self.assertIn('aguarda confirmação na tela',execution_guide('use powershell')['steps'])
+        for text in (TOOL['description'],prompt,execution_guide('use powershell')['steps']):self.assertNotRegex(text,'(?i)sem (outra|nova) confirma')
 
     def test_action_dispatch_returns_immediate_outcome_not_permission_pending(self):
         from actions.powershell_control import powershell_control

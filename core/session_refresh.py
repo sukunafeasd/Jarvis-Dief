@@ -71,6 +71,12 @@ def default_sources(news_fetch):
                     'note':'Cabeçalhos consultados. Corpos dos e-mails não foram lidos.',
                     'refresh':{'provider':'gmail','parameters':{'action':'list','query':'is:unread is:important','limit':5}}}
         sources['gmail'] = ('Gmail · importantes não lidos',messages)
+    from core import correio
+    if 'gmail' not in sources and correio.dados():
+        def mail():
+            found=correio.listar('',8);people=[row for row in found['mensagens'] if not row['automatico']][:5]
+            return {'kind':'gmail','source':'E-mail · não lidos','unread':found['total'],'items':[{'title':row['assunto'],'detail':row['de'],'id':row['id'],'date':row['quando']} for row in people],'note':'Cabeçalhos consultados. Nada foi marcado como lido.'}
+        sources['gmail'] = ('E-mail · não lidos',mail)
     from core import google_services as google
     if get_plugin_enabled('google_calendar') and google.status('google_calendar').get('connected'):
         def calendar():

@@ -27,6 +27,8 @@ else:
 # paste into bug reports. Silenced here, before Qt initialises its logging.
 # An explicit setting from the user is left alone.
 os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.*=false")
+from core.video import prepare as _steady_video, steady_window
+_steady_video()
 
 from PyQt6.QtCore import (
     QEasingCurve, QLineF, QMimeData, QObject, QParallelAnimationGroup, QPointF,
@@ -53,9 +55,9 @@ except Exception as _e:            # noqa: BLE001 - reported, never fatal
 
 from PyQt6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QPushButton, QAbstractButton, QTabBar, QListWidget, QScrollArea, QSizePolicy, QSplitter,
+    QMainWindow, QPushButton, QAbstractButton, QTabBar, QListWidget, QMenu, QScrollArea, QSizePolicy, QSplitter,
     QGraphicsScene, QGraphicsView,
-    QStackedWidget, QTextEdit, QVBoxLayout, QWidget, QProgressBar,QStyle,
+    QStackedWidget, QPlainTextEdit, QTextEdit, QVBoxLayout, QWidget, QProgressBar,QStyle,
 )
 from core.hud_glass import HudGlassFrame
 from core.environment_director import EnvironmentDirector
@@ -65,6 +67,14 @@ try:
     from core.spatial_view import SpatialCoreView
 except ImportError:
     SpatialCoreView = None
+try:
+    from core.stage_view import StageView, StageCore
+except ImportError:
+    StageView = StageCore = None
+from core import acesso, themes
+from core.pin_layout import MAX_PINS
+from core.account_shell import AccountShell
+from core.stage_shell import StageShell
 
 try:
     from core.avatar import HoloAvatar
@@ -102,6 +112,7 @@ STATE_LABELS = {
     "INITIALISING": "INICIANDO", "LISTENING": "ESCUTANDO",
     "THINKING": "ANALISANDO", "PROCESSING": "PROCESSANDO",
     "SPEAKING": "FALANDO", "SLEEPING": "EM REPOUSO", "MUTED": "SEM MICROFONE",
+    "OFFLINE": "MODO LOCAL",
 }
 
 _DEFAULT_W, _DEFAULT_H = 980, 700
@@ -154,6 +165,8 @@ def apply_ui_accent(accent_hex: str) -> bool:
     """
     import colorsys
 
+    if themes.installed():
+        return False  # A paleta vem do tema; a cor pessoal entra por ele.
     accent_hex = (accent_hex or "").strip().lower()
     if not (accent_hex.startswith("#") and len(accent_hex) == 7):
         return False
@@ -227,7 +240,7 @@ def retheme_all_widgets(old: dict[str, str], new: dict[str, str]) -> None:
 
 
 def qcol(h: str, a: int = 255) -> QColor:
-    c = QColor(h); c.setAlpha(a); return c
+    c = QColor(themes.tint(h)); c.setAlpha(a); return c
 
 
 # ── Windows GPU via NVML DLL (no subprocess, no console window) ──────────────
@@ -698,13 +711,10 @@ class HudCanvas(QWidget):
             self._scale += (self._tgt_scale - self._scale) * sp
             self._halo  += (self._tgt_halo  - self._halo)  * sp
 
-        self._blink_tick += 1
-        if self._blink_tick >= 38:
+        _blinked = now - getattr(self, '_blink_at', 0) >= 0.6
+        if _blinked:
             self._blink = not self._blink
-            self._blink_tick = 0
-            _blinked = True
-        else:
-            _blinked = False
+            self._blink_at = now
 
         # Repaint throttling — advancing the animation state above is cheap at
         # 60 Hz, but the paint is heavy. Active (speaking, audio, thinking) runs
@@ -715,14 +725,26 @@ class HudCanvas(QWidget):
         self._paint_tick = (self._paint_tick + 1) % 6
         active = (self.speaking or amp > 0.02
                   or self.state in ("THINKING", "PROCESSING"))
-        if _blinked or (self._paint_tick % 2 == 0 if active
-                        else self._paint_tick % 3 == 0):
-            # Nothing is on screen when the window is hidden or minimised, so
-            # rendering the avatar into it is pure waste — and this app is meant
-            # to sit running all day. The animation state above keeps stepping,
-            # so it picks up mid-motion instead of snapping when you come back.
-            if self._on_screen():
+        seen = self._on_screen()
+        # Ritmo proporcional: fala e trabalho a 60 passos por segundo; ocioso,
+        # em segundo plano ou escondido, o painel quase nao usa o processador.
+        focused = QApplication.applicationState() == Qt.ApplicationState.ApplicationActive
+        interval = 250 if not seen else 16 if active or self._visemes is not None else 66 if focused and not self.resting else 160
+        if self._tmr.interval() != interval:
+            self._tmr.setInterval(interval)
+        if not seen:
+            return
+        core = self._spatial_core
+        if getattr(core, 'stage', False) and core.isVisible():
+            # O palco desenha tudo. Repintar esta camada vazia refaria a janela
+            # inteira dezenas de vezes por segundo, e isso aparece como piscada.
+            return
+        if core is not None and core.isVisible() and getattr(self, 'dock_visible', False):
+            # A cena 3D cobre esta tela e o painel de comando mostra o estado.
+            if _blinked:
                 self.update()
+        elif interval > 16 or _blinked or self._paint_tick % 2 == 0:
+            self.update()
 
     def _on_screen(self) -> bool:
         """True only when this canvas can actually be seen by the user."""
@@ -743,7 +765,8 @@ class HudCanvas(QWidget):
     # for its own sake, which is what made the old glowing orb feel dead.
 
     def _sync_spatial_core(self, now):
-        if now - self._core_sync_at < 0.1:
+        stage = getattr(self._spatial_core, 'stage', False)
+        if now - self._core_sync_at < (0.033 if stage and (self.speaking or self._amp_disp > 0.02) else 0.1):
             return
         self._core_sync_at = now
         phase = {"INITIALISING": "booting", "THINKING": "thinking", "PROCESSING": "executing", "SLEEPING": "sleeping",
@@ -755,12 +778,15 @@ class HudCanvas(QWidget):
             phase = 'sleeping'
         if hasattr(self.window(), '_sync_environment'):
             self.window()._sync_environment(phase, self._amp_disp)
-        wanted = self.hud_style == "core"
-        if wanted and not self._core_attempted and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+        # No palco 3D a presenca e sempre o holograma; o rosto fica para o modo leve.
+        wanted = self.hud_style == "core" or getattr(self.window(), '_stage', None) is not None
+        undecided = StageView is not None and hasattr(self.window(), '_scene_stage') and not hasattr(self.window(), '_space_fallback')
+        if wanted and not undecided and not self._core_attempted and os.environ.get("QT_QPA_PLATFORM") != "offscreen":
             self._core_attempted = True
             try:
                 if SpatialCoreView is not None:
-                    self._spatial_core = SpatialCoreView(self)
+                    owner = getattr(self.window(), '_stage', None)
+                    self._spatial_core = StageCore(owner, self) if owner is not None else SpatialCoreView(self)
                     self._spatial_core.ready.connect(self.window()._start_environment)
                     self._spatial_core.neural_finished.connect(self.window()._finish_neural_memory)
                     self._spatial_core.unavailable.connect(self.window()._start_environment)
@@ -783,7 +809,8 @@ class HudCanvas(QWidget):
                 phase = "speaking"
             if self.muted:
                 phase = "sleeping"
-            self._spatial_core.sync({"phase": phase, "level": self._amp_disp,
+            extra = {'pointer': self.window()._stage_pointer(), 'away': not self.window().isActiveWindow()} if getattr(self._spatial_core, 'stage', False) else {}
+            self._spatial_core.sync({**extra, "phase": phase, "level": self._amp_disp,
                                      "color": C.PRI, "visible": visible, "resting":self.resting,"projection":self.news_projection,
                                      "motion":"reduced" if self.motion_reduced else "full",
                                      "cue":{'kind':self._cue_kind,'serial':self._cue_serial}})
@@ -810,9 +837,9 @@ class HudCanvas(QWidget):
         return self.width()/2,cy,r*scale
 
     def _hits_hologram(self,position):
-        if self.hud_style=="face" and self._avatar is not None:
+        if self.hud_style=="face" and self._avatar is not None and not themes.installed():
             return self._avatar.contains_point(position.x(),position.y(),*self._face_geometry())
-        if self._spatial_core is not None and self._spatial_core.isVisible():
+        if self._spatial_core is not None and self._spatial_core.isVisible() and not getattr(self._spatial_core, 'stage', False):
             return False  # The WebGL child owns its projected hit target.
         band=max(60.0,self.height()/2+min(self.width(),self.height())*.4-24.0)
         r=min(self.width()*.46,band/2)
@@ -996,6 +1023,12 @@ class HudCanvas(QWidget):
         if self.testAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent):
             p.fillRect(self.rect(), qcol(C.BG))
 
+        # O palco 3D desenha tudo, tambem nos instantes em que ele ainda esta entrando:
+        # pintar o holograma gravado ali mostrava outra cena por um segundo.
+        owner = self.window()
+        if getattr(owner, '_stage', None) is not None or themes.installed() and StageView is not None and hasattr(owner, '_scene_stage') and not hasattr(owner, '_space_fallback'):
+            p.end()
+            return
         W, H = self.width(), self.height()
         cx, cy = W / 2, H / 2
         fw = min(W, H)
@@ -1015,7 +1048,7 @@ class HudCanvas(QWidget):
         # capped by width, so it fills the HUD at any window size — including
         # fullscreen — without ever colliding with the status text below.
         _sy_status = cy + fw * 0.40
-        if self._avatar is not None and self.hud_style == "face":
+        if self._avatar is not None and self.hud_style == "face" and not themes.installed():
             _band_t = 12.0
             _band_h = max(60.0, _sy_status - 12.0 - _band_t)
             _, _head_cy, _r_head = self._face_geometry()
@@ -1044,9 +1077,28 @@ class HudCanvas(QWidget):
             _band_t = 12.0
             _band_h = max(60.0, _sy_status - 12.0 - _band_t)
             _r = min(W * 0.46, _band_h / 2.0)
-            self._paint_core(p, cx, _band_t + _band_h / 2.0, _r, W, _band_h)
+            from core.graphics_mode import light
+            from core import light_stage
+            if themes.installed() and light_stage.paint(p, QRectF(-getattr(self, 'light_shift', 0), 0, W, H), 0 if self.motion_reduced else time.monotonic(), self._amp_disp, self.resting or self.muted, scale=1.36 if getattr(self, 'light_shift', 0) else 1.):
+                if getattr(self, 'light_shift', 0):
+                    p.end()   # atras do login so existe o holograma
+                    return
+                p.setOpacity(1)
+                if getattr(self, 'dock_visible', False):
+                    p.end()
+                    return
+            elif light():
+                # Sem WebGL, o mesmo nucleo da entrada e do primeiro uso.
+                from core.fui_paint import paint_entry_core
+                paint_entry_core(p, QPointF(cx, _band_t + _band_h * .46), _r * .52 * (1 + .05 * self._amp_disp), 0 if self.motion_reduced else self._core_phase * (2 if self.state in ('THINKING', 'PROCESSING') else 1))
+            else:
+                self._paint_core(p, cx, _band_t + _band_h / 2.0, _r, W, _band_h)
 
         p.setOpacity(1)
+        if getattr(self, 'dock_visible', False):
+            # O painel de comando ja mostra estado e nivel; aqui repetiria.
+            p.end()
+            return
         # status text
         sy = _sy_status
         if self.muted:
@@ -1539,121 +1591,226 @@ class _CameraPreview(_FuiOverlay):
 
 
 class SetupOverlay(_FuiOverlay):
+    """Primeiro uso: perfil local, IA opcional e preferencias de abertura.
+
+    Nao ha senha nem conta remota. Uma identidade externa entraria como outro
+    provedor em core/identity.py, sem mudar este fluxo.
+    """
     done = pyqtSignal(str, str)
+    checked = pyqtSignal(str, str)
+    _OW, _OH = 940, 610
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet(f"""
-            SetupOverlay {{
-                background: transparent;
-                border: 0;
-            }}
-        """)
+        from core.settings_style import SETTINGS_STYLE
+        from core.settings_components import LightSwitch, StatusLabel
+        from core.ui_assets import glyph, symbol_pixmap
+        self.setObjectName('firstUse')
+        self.setStyleSheet(SETTINGS_STYLE)
+        self._sel_os = {"darwin": "mac", "windows": "windows"}.get(_OS.lower(), "linux")
+        self._verified = ''
+        self._offline_accepted = False
+        self._testing = False
+        self._started = time.monotonic()
+        self.checked.connect(self._checked)
+        saved = _read_full_config()
 
-        detected = {"darwin": "mac", "windows": "windows"}.get(
-            _OS.lower(), "linux"
-        )
-        self._sel_os = detected
+        # Com o palco, o holograma vivo fica ao lado e este cartao so pergunta.
+        self._slim = themes.installed()
+        if self._slim:
+            self._OW, self._OH = 560, 690
+        body = QHBoxLayout(self)
+        body.setContentsMargins(34, 30, 34, 28)
+        body.setSpacing(30)
+        side = QVBoxLayout()
+        side.setSpacing(6)
+        brand = QLabel('DIEF JARVIS'); brand.setObjectName('settingsBrand'); side.addWidget(brand)
+        place = QLabel('PRIMEIRO USO' if not saved.get('gemini_api_key') else 'CONEXÃO COM A IA'); place.setObjectName('sectionTitle'); side.addWidget(place)
+        self._core = QWidget(); self._core.setMinimumSize(250, 270); side.addWidget(self._core, 1)
+        account = QLabel('Perfil local'); account.setObjectName('sectionHeading'); account.setAlignment(Qt.AlignmentFlag.AlignCenter); side.addWidget(account)
+        detail = QLabel('Contas, memória e preferências ficam somente neste usuário do computador.')
+        detail.setObjectName('settingsMeta'); detail.setWordWrap(True); detail.setAlignment(Qt.AlignmentFlag.AlignCenter); side.addWidget(detail)
+        if not self._slim:
+            body.addLayout(side, 2)
+        else:
+            for widget in (brand, place, self._core, account, detail):
+                widget.setParent(self); widget.hide()
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(30, 22, 30, 22)
-        layout.setSpacing(8)
+        form = QVBoxLayout(); form.setSpacing(10); body.addLayout(form, 5)
+        if self._slim:
+            crown = QHBoxLayout(); crown.setSpacing(14)
+            mark = QLabel(); mark.setPixmap(QPixmap(str(BASE_DIR / 'core/spatial/palco/img/painel-dief.png')).scaled(48, 48, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)); crown.addWidget(mark)
+            words = QVBoxLayout(); words.setSpacing(2)
+            title = QLabel('Vamos começar'); title.setObjectName('settingsTitle'); words.addWidget(title)
+            sub = QLabel('Falta só isto. Tudo fica neste usuário do computador.'); sub.setObjectName('settingsMeta'); words.addWidget(sub)
+            self._crown = (mark, title)
+            crown.addLayout(words, 1); form.addLayout(crown); form.addSpacing(8)
+        else:
+            title = QLabel('Vamos começar'); title.setObjectName('settingsTitle'); form.addWidget(title)
+        form.addSpacing(4)
 
-        def _lbl(txt, font_size=9, bold=False, color=C.PRI,
-                 align=Qt.AlignmentFlag.AlignCenter):
-            w = QLabel(txt)
-            w.setAlignment(align)
-            w.setFont(QFont("Segoe UI", font_size,
-                            QFont.Weight.Bold if bold else QFont.Weight.Normal))
-            w.setStyleSheet(f"color: {color}; background: transparent;")
-            return w
+        def heading(text, icon):
+            row = QHBoxLayout(); row.setSpacing(10)
+            mark = QLabel(); mark.setPixmap(symbol_pixmap(icon, size=20)); row.addWidget(mark)
+            label = QLabel(text); label.setObjectName('sectionHeading'); row.addWidget(label); row.addStretch()
+            form.addLayout(row)
 
-        layout.addWidget(_lbl('DIEF JARVIS', 18, True, color='#edfaff'))
-        layout.addWidget(_lbl('Configure o DIEF JARVIS para começar.', 9, color='#a4c2cd'))
-        layout.addSpacing(6)
+        heading('Como devo chamar você?', 'user-round')
+        from core.conta_painel import account as panel_account
+        self._name_input = QLineEdit(str(saved.get('user_name') or panel_account().name)); self._name_input.setMaxLength(60)
+        self._name_input.setPlaceholderText('Seu nome ou apelido'); self._name_input.setAccessibleName('Como chamar você'); form.addWidget(self._name_input)
+        form.addSpacing(8)
+        heading('Onde você está?', 'map-pin')
+        self._city_input = QLineEdit(str(saved.get('city') or '')); self._city_input.setMaxLength(120)
+        self._city_input.setPlaceholderText('Cidade e estado, para o clima. Ex.: Porto Alegre, RS'); self._city_input.setAccessibleName('Cidade'); form.addWidget(self._city_input)
+        form.addSpacing(8)
+        heading('Inteligência principal', 'brain')
+        explain = QLabel('A conversa por voz e texto usa a API Gemini do Google, com a sua própria chave. Ela fica guardada neste computador e só é enviada ao Google.')
+        explain.setObjectName('settingsMeta'); explain.setWordWrap(True); form.addWidget(explain)
+        row = QHBoxLayout(); row.setSpacing(8)
+        self._key_input = QLineEdit(); self._key_input.setEchoMode(QLineEdit.EchoMode.Password); self._key_input.setAccessibleName('Chave da API Gemini')
+        self._key_input.setPlaceholderText('Cole aqui a chave da API Gemini'); self._key_input.returnPressed.connect(self._enter)
+        self._key_input.textChanged.connect(self._key_changed); row.addWidget(self._key_input, 1)
+        self._show_key = QPushButton(); self._show_key.setIcon(glyph('scan-eye')); self._show_key.setCheckable(True); self._show_key.setFixedWidth(42)
+        self._show_key.setToolTip('Mostrar a chave'); self._show_key.setAccessibleName('Mostrar a chave')
+        self._show_key.toggled.connect(lambda on: self._key_input.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password)); row.addWidget(self._show_key)
+        self._test_btn = QPushButton('Testar'); self._test_btn.setIcon(glyph('refresh-cw')); self._test_btn.clicked.connect(lambda: self._test(False)); row.addWidget(self._test_btn)
+        form.addLayout(row)
+        row = QHBoxLayout()
+        self.save_status = StatusLabel(); self.save_status.setObjectName('connectionState'); self.save_status.setWordWrap(True); self.save_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.save_status.hide(); row.addWidget(self.save_status, 1)
+        create = QPushButton('Criar chave no Google'); create.setIcon(glyph('key-round')); create.clicked.connect(self._open_key_page); row.addWidget(create, 0, Qt.AlignmentFlag.AlignRight)
+        form.addLayout(row)
+        form.addSpacing(8)
+        heading('Abertura', 'power')
+        self._options = {}
+        for key, text, value in (('autostart', 'Abrir junto com o Windows', False), ('reduce_motion', 'Reduzir animações', bool(saved.get('reduce_motion', False)))):
+            if key == 'autostart' and os.name != 'nt':
+                continue
+            line = QHBoxLayout(); switch = LightSwitch(); switch.setAccessibleName(text); switch.setChecked(value)
+            label = QLabel(text); label.setObjectName('fieldTitle'); line.addWidget(switch); line.addWidget(label); line.addStretch(); form.addLayout(line)
+            self._options[key] = switch
+        form.addStretch()
+        actions = QHBoxLayout(); actions.setSpacing(12)
+        self._skip_btn = QPushButton('Usar sem IA por enquanto'); self._skip_btn.setToolTip('Modos, notas, lembretes, agenda, memória e aplicativos continuam disponíveis.')
+        self._skip_btn.clicked.connect(self._skip); actions.addWidget(self._skip_btn); actions.addStretch()
+        self._enter_btn = QPushButton('Entrar no Jarvis'); self._enter_btn.setObjectName('primaryAction'); self._enter_btn.setDefault(True); self._enter_btn.clicked.connect(self._enter); actions.addWidget(self._enter_btn)
+        form.addLayout(actions)
+        for button in self.findChildren(QPushButton):
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._spin = QTimer(self); self._spin.setInterval(50); self._spin.timeout.connect(self._core_update)
 
-        sep = QFrame(); sep.setFrameShape(QFrame.Shape.HLine)
-        sep.setStyleSheet(f"color: {C.BORDER};"); layout.addWidget(sep)
-        layout.addSpacing(4)
+    def profile(self):
+        values = {'user_name': self._name_input.text().strip(), 'city': ' '.join(self._city_input.text().split())}
+        if 'reduce_motion' in self._options:
+            values['reduce_motion'] = self._options['reduce_motion'].isChecked()
+        return values
 
-        layout.addWidget(_lbl('CHAVE DE API DO GEMINI', 8, color='#84e5f0',
-                               align=Qt.AlignmentFlag.AlignLeft))
-        self._key_input = QLineEdit()
-        self._key_input.setEchoMode(QLineEdit.EchoMode.Password)
-        self._key_input.setPlaceholderText("AIza…")
-        self._key_input.setFont(QFont("Segoe UI", 10))
-        self._key_input.setFixedHeight(38)
-        self._key_input.setStyleSheet(f"""
-            QLineEdit {{
-                background: #0b1a22; color: #edfaff;
-                border: 1px solid #315765; border-radius: 5px; padding: 6px 10px;
-            }}
-            QLineEdit:focus {{ border: 1px solid #53e1ef; background: #10242c; }}
-        """)
-        layout.addWidget(self._key_input)
-        layout.addSpacing(12)
+    def greet(self, account):
+        """Recebe quem acabou de entrar: nome e foto vindos do Painel."""
+        if not self._name_input.text() and account.name:
+            self._name_input.setText(account.name)
+        if not self._slim:
+            return
+        mark, title = self._crown
+        if account.name:
+            title.setText('Vamos começar, ' + account.name.split()[0])
+        photo = QPixmap(str(account.photo)) if account.photo.is_file() else QPixmap()
+        if not photo.isNull():
+            round_ = QPixmap(96, 96); round_.fill(Qt.GlobalColor.transparent); painter = QPainter(round_); painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            path = QPainterPath(); path.addEllipse(2, 2, 92, 92); painter.setClipPath(path); painter.drawPixmap(0, 0, photo.scaled(96, 96, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)); painter.end()
+            round_.setDevicePixelRatio(2); mark.setPixmap(round_)
 
-        sep2 = QFrame(); sep2.setFrameShape(QFrame.Shape.HLine)
-        sep2.setStyleSheet(f"color: {C.BORDER};"); layout.addWidget(sep2)
-        layout.addSpacing(4)
+    def wants_autostart(self):
+        switch = self._options.get('autostart')
+        return bool(switch and switch.isChecked())
 
-        layout.addWidget(_lbl('SISTEMA OPERACIONAL', 8, color='#84e5f0',
-                               align=Qt.AlignmentFlag.AlignLeft))
-        det_name = {"windows": "Windows", "mac": "macOS", "linux": "Linux"}[detected]
-        layout.addWidget(_lbl(f"Detectado: {det_name}", 8, color='#83d7cf',
-                               align=Qt.AlignmentFlag.AlignLeft))
+    def _core_update(self):
+        self.update(self._core.geometry())
 
-        os_row = QHBoxLayout(); os_row.setSpacing(6)
-        self._os_btns: dict[str, QPushButton] = {}
-        for key, label in [("windows","Windows"),("mac","macOS"),("linux","Linux")]:
-            btn = QPushButton(label)
-            btn.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-            btn.setFixedHeight(32)
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.clicked.connect(lambda _, k=key: self._sel(k))
-            os_row.addWidget(btn)
-            self._os_btns[key] = btn
-        layout.addLayout(os_row)
-        self._sel(detected)
-        layout.addSpacing(12)
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._slim and not _read_full_config().get('reduce_motion', False):
+            self._spin.start()
+        (self._key_input if self._name_input.text() else self._name_input).setFocus()
 
-        init_btn = QPushButton('Iniciar DIEF JARVIS')
-        init_btn.setFont(QFont("Segoe UI", 10, QFont.Weight.DemiBold))
-        init_btn.setFixedHeight(36)
-        init_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        init_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: #54242e; color: #ffffff;
-                border: 1px solid #ff5964; border-radius: 5px;
-            }}
-            QPushButton:hover {{
-                background: #70303a; border: 1px solid #ff9b9f;
-            }}
-            QPushButton:focus {{ border: 2px solid #83d7cf; }}
-        """)
-        init_btn.clicked.connect(self._submit)
-        layout.addWidget(init_btn)
-        self.save_status=QLabel();self.save_status.setWordWrap(True)
-        self.save_status.setTextFormat(Qt.TextFormat.PlainText)
-        self.save_status.setStyleSheet('color:#ffaaaa;background:transparent;')
-        self.save_status.hide();layout.addWidget(self.save_status)
-
-    def _sel(self, key: str):
-        self._sel_os = key
-        for name,button in self._os_btns.items():
-            button.setCheckable(True);button.setChecked(name==key);button.setStyleSheet('')
+    def hideEvent(self, event):
+        self._spin.stop(); super().hideEvent(event)
 
     def paintEvent(self, event):
         super().paintEvent(event)
+        if self._slim:
+            return
+        from core.fui_paint import paint_entry_core
+        painter = QPainter(self); painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        area = self._core.geometry()
+        paint_entry_core(painter, QPointF(area.center()), min(area.width(), area.height()) * .37,
+                         time.monotonic() - self._started if self._spin.isActive() else 0)
+        painter.end()
+
+    def _status(self, text, tone='muted'):
+        self.save_status.setProperty('tone', tone); self.save_status.style().unpolish(self.save_status); self.save_status.style().polish(self.save_status)
+        self.save_status.setText(text); self.save_status.setVisible(bool(text))
+
+    def _key_changed(self):
+        self._offline_accepted = False
+        if self._key_input.text().strip() != self._verified:
+            self._status('')
+
+    def _open_key_page(self):
+        from core.ai_key import CREATE_URL
+        from PyQt6.QtCore import QUrl
+        from PyQt6.QtGui import QDesktopServices
+        if not QDesktopServices.openUrl(QUrl(CREATE_URL)):
+            self._status('Abra no navegador: ' + CREATE_URL, 'notice')
+
+    def _test(self, enter):
+        key = self._key_input.text().strip()
+        if not key:
+            self._status('Cole a chave ou escolha usar sem IA por enquanto.', 'notice'); self._key_input.setFocus(); return
+        if self._testing:
+            return
+        self._testing = True; self._enter_after = enter; self._status('Conferindo a chave com o Google…')
+        self._test_btn.setEnabled(False); self._enter_btn.setEnabled(False)
+
+        def work():
+            from core.ai_key import verify
+            state, message = verify(key)
+            try:
+                self.checked.emit(state, key + '\n' + message)
+            except RuntimeError:
+                pass
+        threading.Thread(target=work, daemon=True, name='AiKeyCheck').start()
+
+    def _checked(self, state, packet):
+        key, message = packet.split('\n', 1)
+        self._testing = False; self._test_btn.setEnabled(True); self._enter_btn.setEnabled(True)
+        if key != self._key_input.text().strip():
+            self._status('A chave mudou durante o teste. Teste novamente.', 'notice'); return
+        self._status(message, {'ok': 'ok', 'quota': 'notice', 'offline': 'notice'}.get(state, 'error'))
+        if state in ('ok', 'quota'):
+            self._verified = key
+            if self._enter_after:
+                self._submit()
+        elif state in ('offline', 'error') and self._enter_after:
+            # Sem rede nao ha como conferir; a decisao de guardar e da pessoa.
+            self._offline_accepted = True
+            self._status(message + ' Clique em Entrar de novo para guardar a chave assim mesmo.', 'notice')
+
+    def _enter(self):
+        key = self._key_input.text().strip()
+        if key and (key == self._verified or self._offline_accepted):
+            self._submit()
+        else:
+            self._test(True)
+
+    def _skip(self):
+        self.done.emit('', self._sel_os)
 
     def _submit(self):
         key = self._key_input.text().strip()
         if not key:
-            self._key_input.setStyleSheet(
-                self._key_input.styleSheet() +
-                f" QLineEdit {{ border: 1px solid {C.RED}; }}"
-            )
+            self._status('Cole a chave ou escolha usar sem IA por enquanto.', 'notice')
             return
         self.done.emit(key, self._sel_os)
 
@@ -2084,73 +2241,64 @@ class ConfirmBanner(_HudOverlay):
     tool round trips on every power command."""
 
     answered = pyqtSignal(bool)
-    _OW = 430
+    _OW = 470
 
     def __init__(self, title: str, detail: str, parent=None):
         super().__init__(parent)
+        from core.settings_style import SETTINGS_STYLE
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet(f"""
-            ConfirmBanner {{
-                background: transparent;
-                border: 0;
-            }}
+        self.setStyleSheet(SETTINGS_STYLE+"""
+            ConfirmBanner { background:transparent; border:0; }
+            QLabel#confirmKicker { color:#ff9aa4; font-size:12px; font-weight:600; }
+            QLabel#confirmTitle { color:#ffffff; font-size:18px; font-weight:600; }
+            QLabel#confirmDetail { color:#c5dfee; font-size:13px; }
+            QPlainTextEdit { background:#020d19; color:#eaf5ff; border:1px solid #27658d; border-radius:7px; padding:6px; font-family:Consolas,monospace; font-size:12px; }
+            QPushButton#confirmYes { background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #8b2f3d,stop:.2 #54202c,stop:1 #7a2a38); color:#ffffff; border:1px solid #ff7180; border-radius:16px; }
+            QPushButton#confirmYes:hover { background:#8f3a48; }
+            QPushButton#confirmNo { border-radius:16px; }
         """)
         self.setFixedWidth(self._OW)
+        self.setAccessibleName('Confirmação: '+title)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 16, 20, 16)
-        lay.setSpacing(8)
+        lay.setContentsMargins(24, 20, 24, 20)
+        lay.setSpacing(10)
+        # Texto puro: o conteudo vem de um pedido e nao pode esconder nada com formatacao.
+        def label(text, name):
+            item = QLabel(text); item.setObjectName(name); item.setWordWrap(True)
+            item.setTextFormat(Qt.TextFormat.PlainText); lay.addWidget(item)
+        label('PRECISA DA SUA CONFIRMAÇÃO', 'confirmKicker')
+        label(title, 'confirmTitle')
+        intro, _, body = detail.partition('\n\n')
+        if len(detail) > 320 or body:
+            if body: label(intro, 'confirmDetail')
+            view = QPlainTextEdit(body or detail); view.setReadOnly(True); view.setTabChangesFocus(True)
+            view.setAccessibleName('Conteúdo completo do pedido')
+            lines = sum(1 + len(line) // 54 for line in (body or detail).split('\n'))
+            view.setFixedHeight(min(220, max(64, 24 + lines * 17))); lay.addWidget(view)
+        elif detail: label(detail, 'confirmDetail')
 
-        hdr = QLabel('CONFIRMAR')
-        hdr.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
-        hdr.setStyleSheet('color: #ff7180; background: transparent;')
-        lay.addWidget(hdr)
-
-        ttl = QLabel(title)
-        ttl.setWordWrap(True)
-        ttl.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
-        ttl.setStyleSheet(f"color: {C.TEXT}; background: transparent;")
-        lay.addWidget(ttl)
-
-        if detail:
-            dtl = QLabel(detail)
-            dtl.setWordWrap(True)
-            dtl.setFont(QFont("Segoe UI", 9))
-            dtl.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
-            lay.addWidget(dtl)
-
-        row = QHBoxLayout(); row.setSpacing(8)
-
-        yes = QPushButton('CONFIRMAR')
-        yes.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogApplyButton))
-        yes.setFixedHeight(32)
-        yes.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
-        yes.setCursor(Qt.CursorShape.PointingHandCursor)
-        yes.setStyleSheet(f"""
-            QPushButton {{ background: #45212b; color: #ffffff;
-                border: 1px solid #ff5964; border-radius: 3px; }}
-            QPushButton:hover {{ background: #70303a; }}
-        """)
-        yes.clicked.connect(lambda: self.answered.emit(True))
-        row.addWidget(yes)
-
-        no = QPushButton('CANCELAR')
-        no.setFixedHeight(32)
-        no.setFont(QFont("Courier New", 9))
-        no.setCursor(Qt.CursorShape.PointingHandCursor)
-        no.setStyleSheet(f"""
-            QPushButton {{ background: transparent; color: {C.TEXT_MED};
-                border: 1px solid {C.BORDER}; border-radius: 3px; }}
-            QPushButton:hover {{ color: {C.TEXT}; border-color: {C.BORDER_B}; }}
-        """)
-        no.clicked.connect(lambda: self.answered.emit(False))
-        row.addWidget(no)
+        row = QHBoxLayout(); row.setSpacing(10)
+        yes = QPushButton('Confirmar'); yes.setObjectName('confirmYes')
+        no = QPushButton('Cancelar'); no.setObjectName('confirmNo')
+        for button, answer in ((no, False), (yes, True)):
+            button.setFixedHeight(36); button.setAutoDefault(True); button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda _=False, answer=answer: self.answered.emit(answer)); row.addWidget(button, 1)
         lay.addLayout(row)
 
         # Default focus on CANCEL: if someone hits Enter without reading, the
         # safe answer wins.
         no.setDefault(True)
         no.setFocus()
+
+    def showEvent(self, event):
+        style = self.styleSheet()
+        super().showEvent(event)      # o tema comum reescreveria o destaque do risco
+        self.setStyleSheet(style)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape: self.answered.emit(False)
+        else: super().keyPressEvent(event)
 
 
 class AudioDeviceOverlay(_HudOverlay):
@@ -2721,7 +2869,7 @@ class PluginSettingsOverlay(_FuiOverlay):
                 browse=QPushButton('Selecionar JSON')
                 browse.setToolTip('Selecionar um arquivo de credencial OAuth no computador')
                 def choose_file(_=False,target=w):
-                    path,_=QFileDialog.getOpenFileName(self,'Selecionar credencial OAuth','','Credenciais Google (*.json);;Todos os arquivos (*)')
+                    path,_=QFileDialog.getOpenFileName(self,'Selecionar credencial OAuth',str(Path.home()),'Credenciais Google (*.json);;Todos os arquivos (*)')
                     if path:target.setText(path)
                 browse.clicked.connect(choose_file);row.addWidget(browse)
                 form.addLayout(row)
@@ -3114,13 +3262,16 @@ class RemoteKeyOverlay(_FuiOverlay):
         self.closed.emit()
 
 
-class MainWindow(QMainWindow):
+class MainWindow(AccountShell, StageShell, QMainWindow):
     _neural_sig = pyqtSignal(object)
+    _notice_sig = pyqtSignal(str)
     _operation_sig = pyqtSignal(str, str)
+    _asked_sig = pyqtSignal(str)
     _environment_media_sig = pyqtSignal(dict)
     _ultron_sig = pyqtSignal(object)
     _forge_sig = pyqtSignal(object)
     _interface_sig = pyqtSignal(object)
+    _call_sig = pyqtSignal(object)           # roda uma funcao na linha da interface
     _log_sig        = pyqtSignal(str)
     _state_sig      = pyqtSignal(str)
     _content_sig    = pyqtSignal(str, str)   # (title, text) — thread-safe content display
@@ -3128,6 +3279,7 @@ class MainWindow(QMainWindow):
     _verified_manifestation_sig = pyqtSignal(object)
     _live_pin_sig = pyqtSignal(object)
     _telemetry_sig = pyqtSignal(object, object)
+    _offline_sig = pyqtSignal(str, str)   # (explicacao, motivo) da IA desconectada
     _narration_sig = pyqtSignal(object)
     _connection_sig = pyqtSignal(bool, str)
     _presentation_audio_sig = pyqtSignal(float)
@@ -3169,6 +3321,7 @@ class MainWindow(QMainWindow):
         self._forge_controller=None
         self._spectro_controller=None
         self._spectro_color=lambda:C.PRI
+        self._spectro_trail=lambda begin,end,lift:__import__('core.marcas',fromlist=['quadro']).quadro(self).trail(begin,end,lift)
         QTimer.singleShot(0,self._start_screen_observation)
         self._forge_runtime=None
         self.on_forge_command=None
@@ -3177,6 +3330,7 @@ class MainWindow(QMainWindow):
         self._forge_sig.connect(self._apply_forge_request)
         self._environment = EnvironmentDirector()
         self._interface_sig.connect(self._apply_interface_request)
+        self._call_sig.connect(lambda run:run())
 
         # Load customization from config
         _cfg = _read_full_config()
@@ -3449,6 +3603,7 @@ class MainWindow(QMainWindow):
         self._avatar_scene.setStyleSheet('background:transparent;')
         self._hud_cam_stack.setStyleSheet('background:transparent;')
         self._scene_stage.installEventFilter(self)
+        self._content_panel.installEventFilter(self)
         from core.projection_trace import ProjectionTrace
         self._projection_trace=ProjectionTrace(self._scene_stage)
         self._center_split.setParent(self._scene_stage)
@@ -3470,6 +3625,8 @@ class MainWindow(QMainWindow):
         self._terminal.closed.connect(self._terminal_closed)
         self._execution.closed.connect(lambda:self._layout_scene(True))
         self._operation_sig.connect(self._operation_event)
+        self._operation_args={}
+        self._asked_sig.connect(self._stage_asked)
         self._environment_media_sig.connect(self._environment.media_update)
         self._execution_settle = QTimer(self)
         self._execution_settle.setSingleShot(True)
@@ -3491,8 +3648,31 @@ class MainWindow(QMainWindow):
         command_layout.addLayout(self._build_input_row())
         root.addWidget(self._command_bar)
         self._command_bar.hide()
+        from core.command_dock import CommandDock
+        self._dock = CommandDock(self._overlay_host())
+        self._dock.hide()
+        self._dock.set_motion_reduced(bool(_cfg.get('reduce_motion', False)))
+        self._dock.submitted.connect(self._dock_submit)
+        self._dock.mode_requested.connect(self._dock_mode)
+        self._dock.microphone.connect(self._toggle_mute)
+        self._dock.interrupted.connect(self._do_interrupt)
+        self._dock.attach.connect(self._dock_attach)
+        self._dock.history_requested.connect(self._toggle_terminal)
+        self._dock.fix_requested.connect(self._dock_fix)
+        self._dock.tool_requested.connect(self._dock_tool)
+        self._offline_sig.connect(self._offline_changed)
+        self._dock_timer = QTimer(self)
+        self._dock_timer.setInterval(120)
+        self._dock_timer.timeout.connect(self._sync_dock)
+        if os.environ.get('QT_QPA_PLATFORM') != 'offscreen':
+            self._dock_timer.start()
+        self._session_timer = QTimer(self)
+        self._session_timer.setInterval(1000)
+        self._session_timer.timeout.connect(self._session_tick)
+        if os.environ.get('QT_QPA_PLATFORM') != 'offscreen':
+            self._session_timer.start()
         command_shortcut = QShortcut(QKeySequence("Ctrl+L"), self)
-        command_shortcut.activated.connect(self._open_terminal)
+        command_shortcut.activated.connect(self._toggle_terminal)
 
         # Quick-access drawer (floating overlay, built after central widget layout is done)
         self._quick_drawer = self._build_quick_drawer()
@@ -3515,6 +3695,7 @@ class MainWindow(QMainWindow):
         self._log_sig.connect(self._log.append_log)
         self._log_sig.connect(self._terminal_log)
         self._state_sig.connect(self._apply_state)
+        self._notice_sig.connect(self._show_notice)
         self._content_sig.connect(self._show_content)
         self._manifestation_sig.connect(self._show_manifestation)
         self._verified_manifestation_sig.connect(self._show_verified_manifestation)
@@ -3569,10 +3750,10 @@ class MainWindow(QMainWindow):
         self._cam_stop = threading.Event()
 
         # Camera preview overlay (child of central widget, positioned in resizeEvent)
-        self._cam_preview = _CameraPreview(self.centralWidget())
+        self._cam_preview = _CameraPreview(self._overlay_host())
 
         # Clipboard panel (child of central widget, bottom-center)
-        self._clipboard_panel = ClipboardPanel(self.centralWidget())
+        self._clipboard_panel = ClipboardPanel(self._overlay_host())
         self._clipboard_panel.action_requested.connect(self._on_clipboard_action)
         # Clipboard suggestions must not interrupt the intentionally empty scene.
 
@@ -3599,6 +3780,8 @@ class MainWindow(QMainWindow):
             self._connection_timer.start(300000)
             QTimer.singleShot(1500,self._verify_saved_connections)
         self._sound_sig.connect(self._ui_sounds.play)
+        from core.update_service import UpdateService
+        self._update_service=UpdateService(root=os.environ.get('DIEF_MANAGED_ROOT') if os.environ.get('DIEF_UPDATE_REQUEST') else None)
         from core.update_notice import UpdateNotice
         self._update_notice=UpdateNotice(self)
         self._refresh_lock=None
@@ -3610,10 +3793,12 @@ class MainWindow(QMainWindow):
             self._opening_veil=OpeningVeil(self._scene_stage)
             self._opening_veil.hub_visible=self._ready
             self._opening_veil.setGeometry(self._scene_stage.rect());self._opening_veil.show();self._opening_veil.raise_()
+            if themes.installed(): self._floating_controls.hide()
         QApplication.instance().installEventFilter(self)
         sc_intr = QShortcut(QKeySequence("Escape"), self)
         sc_intr.activated.connect(self._do_interrupt)
-        QTimer.singleShot(200,self._ensure_content_renderer)
+        # A segunda pagina 3D so nasce quando a abertura terminou ou alguem precisa dela.
+        if StageView is None:QTimer.singleShot(900,self._ensure_content_renderer)
         QTimer.singleShot(250,self._ensure_space)
         if os.environ.get('QT_QPA_PLATFORM')=='offscreen':QTimer.singleShot(100,self._restore_saved_pins)
 
@@ -3632,6 +3817,7 @@ class MainWindow(QMainWindow):
         for key,preview in self._pin_previews.items():
             pin={'key':key,'data':copy.deepcopy(preview['data']),'slot':preview.get('slot')}
             if preview.get('placement'):pin['placement']=dict(preview['placement'])
+            if preview.get('escala'):pin['escala']=round(preview['escala'],3)
             if 'asset' in preview:pin['asset']=preview['asset']
             pins.append(pin)
         merged={pin['key']:pin for pin in saved}
@@ -3664,23 +3850,26 @@ class MainWindow(QMainWindow):
             for pin in self._load_pin_snapshots():
                 try:
                     data=pin['data'];key=pin['key']
-                    if key in self._pin_previews:continue
+                    if key in self._pin_previews or data.get('kind')=='timer' and float(data.get('ends') or 0)<time.time():continue
                     if data['kind']=='photo':
                         identifier=data['attachment_id']
                         path=self._pin_store.assets/pin['asset']
                         self._attachments[identifier]={'path':str(path),'image':True,'name':data['title']}
                         self._pin_image(identifier)
+                    elif data['kind'] in ('note','clock','timer') or data['kind']=='peca' and not data.get('refresh'):
+                        self._pin_data(data)          # texto da pessoa: nao ha o que consultar
                     else:
                         data={**data,'restored_snapshot':True,'narrationDriven':False,
-                              'live':{**data.get('live',{}),'stale':True,'message':'Previa salva; aguardando consulta atual.'}}
-                        data['source']='Previa salva · atualizacao pendente'
+                              'live':{**data.get('live',{}),'stale':True,'message':'Prévia salva; aguardando consulta atual.'}}
+                        data['source']='Prévia salva · atualização pendente'
                         self._pin_data(data)
                     if pin.get('slot') is not None:self._pin_previews[key]['slot']=pin['slot']
                     if pin.get('placement'):self._pin_previews[key]['placement']=dict(pin['placement'])
+                    if pin.get('escala'):self._pin_previews[key]['escala']=float(pin['escala'])
                 except Exception:
                     complete=False
                     self._log.append_log('SYS: Uma previa salva nao pode ser restaurada; cache preservado.')
-            self._position_pin()
+            self._encolher_antigos();self._position_pin()
             self._pins_restored=complete
         except Exception:
             self._log.append_log('SYS: Cache de previas indisponivel; arquivo original preservado.')
@@ -3703,9 +3892,11 @@ class MainWindow(QMainWindow):
         if self._opening_veil and not self._opening_veil.released:self._opening_veil.raise_()
         if SpatialCoreView and os.environ.get('QT_QPA_PLATFORM')!='offscreen':
             try:
-                self._space_view = SpatialCoreView(self._scene_stage,'space.html')
+                self._space_view = StageView(self._scene_stage, quality=_read_full_config().get('qualidade_3d')) if StageView else SpatialCoreView(self._scene_stage,'space.html')
+                self._space_fallback.setPixmap(QPixmap());self._space_fallback.setStyleSheet('background:#000000;')
                 self._space_view.ready.connect(self._start_environment)
                 self._space_view.ultron_unavailable.connect(self._ultron_visual_failed)
+                if hasattr(self._space_view,'tuned'):self._space_view.tuned.connect(self._video_tuned)
                 self._space_view.unavailable.connect(self._start_environment)
                 self._space_view.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
                 self._space_view.setGeometry(self._scene_stage.rect());self._space_view.show();self._space_view.lower()
@@ -3721,6 +3912,10 @@ class MainWindow(QMainWindow):
         if getattr(self, '_scene_header_visible', False):
             return
         self._scene_header_visible = True
+        if themes.installed():
+            self._floating_controls.show()
+            if _read_full_config().get('interface_limpa', True) is not False:
+                return
         for label in (self._title_lbl, self._clock_lbl, self._date_lbl):
             label.show()
             label.raise_()
@@ -3735,6 +3930,8 @@ class MainWindow(QMainWindow):
         if getattr(self, '_scene_fallback_active', False):
             return
         self._scene_fallback_active = True
+        if hasattr(self, '_space_fallback'):
+            self._space_fallback.setGeometry(self._scene_stage.rect()); self._space_fallback.show(); self._space_fallback.lower()
         for renderer in (getattr(self, '_space_view', None),
                          getattr(self.hud, '_spatial_core', None)):
             if renderer is None:
@@ -3749,7 +3946,6 @@ class MainWindow(QMainWindow):
         if not loaded:
             return
         if not self.isVisible() or not getattr(self,'_scene_layout_ready',False):return
-        if self._overlay is not None and not self._ready:return
         if not hasattr(self,'_space_fallback'):return
         renderer_failed = ((self._space_view and self._space_view.failed) or
                            (self.hud.hud_style=='core' and self.hud._spatial_core and self.hud._spatial_core.failed))
@@ -3768,13 +3964,17 @@ class MainWindow(QMainWindow):
         veil=self._opening_veil
         if first and veil:
             if not veil.released:
-                veil.fade.finished.connect(self._start_environment)
                 veil.release()
-                return
-            if veil.isVisible():return
         self._environment.start(self.hud.motion_reduced,delay=400)
-        self._reveal_scene_header()
-        if first:
+        stage = None if fallback_active else self._stage
+        self._space_fallback.setVisible(stage is None)
+        if first and stage is not None:
+            self._stage_begin()
+        elif first:
+            self._account_begin()
+        elif stage is None and acesso.liberado():
+            self._reveal_scene_header()
+        if first and stage is None:
             self._ui_sounds.play('startup')
             QTimer.singleShot(4700,self._restore_saved_pins)
         self._ui_sounds.scene(visible=self.isVisible() and not self.isMinimized())
@@ -3800,9 +4000,17 @@ class MainWindow(QMainWindow):
             reading=bool(model.get('reading')), resting=self._resting, reduced=self.hud.motion_reduced,
             settings=settings, visible=self.isVisible() and not self.isMinimized() and not settings)
         payload['staging']=not self._environment.started
+        if getattr(self,'_stage',None) is not None:
+            payload['visible'] = self.isVisible() and not self.isMinimized() and not (getattr(getattr(self,'_forge_controller',None),'preview',None) and self._forge_controller.preview.isVisible())
+            area = self._center_split.geometry()
+            payload['span'] = round(min(area.width()/max(1,self._scene_stage.width()),area.height()/max(1,self._scene_stage.height())),3)
         stage = self._scene_stage
         center = self._center_split.geometry().center()
         payload['anchor'] = {'x': center.x()/max(1,stage.width()), 'y': center.y()/max(1,stage.height())}
+        panel = getattr(self,'_security_panel',None)
+        if getattr(self,'_stage',None) is not None and panel is not None and panel.isVisible():
+            free = panel.geometry().left()
+            payload['anchor'] = {'x': max(.2,free/2/max(1,stage.width())), 'y': .5}; payload['span'] = max(.5,min(1.,free/max(1,stage.width())*1.25))
         payload['target'] = None
         domain_tools={'weather':('weather_report',),'system':('system_status',),'tasks':('organizer',),
                       'calendar':('organizer','google_calendar'),'gmail':('gmail_control','gmail_compose'),
@@ -3822,6 +4030,32 @@ class MainWindow(QMainWindow):
         forge=getattr(self,'_forge_controller',None)
         if not (forge and forge.active):self._center_split.show()
         self._log.append_log('SYS: Visual ULTRON indisponivel. Diagnostico e voz continuam no Jarvis.')
+
+    def _sync_security_panel(self, payload):
+        panel = getattr(self, '_security_panel', None)
+        if payload is None:
+            if panel:
+                panel.hide()
+            return
+        if panel is None:
+            from core.security_panel import SecurityPanel
+            panel = self._security_panel = SecurityPanel(self._overlay_host())
+            panel.requested.connect(self._terminal_send)
+            panel.set_motion_reduced(self.hud.motion_reduced)
+        panel.update_state(payload)
+        if not panel.isVisible():
+            panel.show()
+        self._place_security_panel()
+
+    def _place_security_panel(self):
+        panel = getattr(self, '_security_panel', None)
+        if panel and panel.isVisible():
+            panel.place(self.centralWidget().width(), self.centralWidget().height(), self._dock_reserved())
+            panel.raise_()
+            self._dock.raise_()
+
+    def _dock_reserved(self):
+        return self._dock.height() + 24 if getattr(self, '_dock', None) and self._dock.isVisible() else 0
 
     def _show_ultron(self,payload):
         if getattr(self,'_closed_for_shutdown',False):return
@@ -3872,6 +4106,8 @@ class MainWindow(QMainWindow):
         visual=bool(self._space_view and not self._space_view.failed and not getattr(self,'_ultron_render_failed',False))
         self._center_split.setVisible((not active or not visual) and (self._overlay is None or self._ready))
         for preview in self._pin_previews.values():preview['widget'].setVisible(not active)
+        security=getattr(self,'_sync_security_panel',None)
+        if security:security(payload if active else None)
         if active:
             self._content_panel.hide();self._execution.hide();self._ultron_timer.start()
         else:self._ultron_timer.stop()
@@ -3930,6 +4166,179 @@ class MainWindow(QMainWindow):
         self._terminal.input.setFocus()
         self._project_workspace(self._terminal)
 
+    # ── painel de comando ────────────────────────────────────────────────────
+    def _toggle_terminal(self):
+        if self._terminal.isVisible():
+            self._terminal.close_panel()
+        else:
+            self._open_terminal()
+
+    def _dock_submit(self, text):
+        if self._clean_screen():
+            self._stage_caption(text, 'pessoa', 5)
+            self._dock_until = time.monotonic() + 1.2
+        self._terminal_send(text)
+
+    def _dock_mode(self, mode, enter):
+        from core.command_dock import MODES
+        command = MODES[mode][3 if enter else 4]
+        if not self.on_text_command:
+            self._dock.mode_refused('O núcleo ainda está iniciando. Tente novamente em alguns segundos.')
+            return
+        threading.Thread(target=self.on_text_command, args=(command,), daemon=True, name='DockMode').start()
+
+    def _dock_attach(self):
+        path, _ = QFileDialog.getOpenFileName(self, 'Anexar à conversa', str(Path.home()), 'Fotos e arquivos (*)')
+        if path:
+            self._open_terminal()
+            self._terminal_attach(path)
+
+    def _dock_tool(self, tool, anchor):
+        """Atalhos que abrem algo na tela em vez de enviar uma frase."""
+        if tool == '@codex':
+            self._open_settings_tab('connections')
+        elif tool == '@memory':
+            self._open_memory_panel()
+        elif tool == '@projects':
+            self._forge_projects_menu(anchor)
+
+    def _forge_projects_menu(self, anchor):
+        from core.settings_style import MENU_STYLE
+        runtime = getattr(self, '_forge_runtime', None)
+        menu = QMenu(self)
+        menu.setStyleSheet(MENU_STYLE)
+        try:
+            projects = runtime.command('list').get('projects', []) if runtime else []
+        except Exception as error:
+            projects = []
+            self._log.append_log('SYS: Projetos indisponíveis (' + type(error).__name__ + ').')
+        for item in projects[:15]:
+            action = menu.addAction(str(item.get('name') or 'Projeto sem nome'))
+            action.triggered.connect(lambda _=False, name=item.get('name'): self._terminal_send('abra o projeto ' + str(name)))
+        if not projects:
+            menu.addAction('Nenhum projeto salvo ainda').setEnabled(False)
+        menu.exec(anchor.mapToGlobal(QPoint(0, -menu.sizeHint().height() - 6)))
+
+    def _dock_fix(self, reason):
+        if reason in ('no_key', 'invalid_key'):
+            self._open_settings_tab('ai')
+        elif self.on_voice_change:
+            self._dock.show_note('Tentando conectar…', seconds=6)
+            self.on_voice_change()
+
+    def _show_notice(self, text):
+        if self._stage is not None:
+            self._stage_caption(text, seconds=12)
+        else:
+            self._dock.show_note(text, seconds=12)
+
+    def _offline_changed(self, message, reason):
+        changed = reason != getattr(self, '_offline_reason', None)
+        self._offline_reason = reason
+        self._dock.set_connection(message, reason)
+        if changed and message and reason not in ('', 'connecting') and self._clean_screen() and self._scene_header_visible:
+            self._stage_caption(message, seconds=9)
+
+    def _scene_mode(self):
+        """O modo que a cena confirma, nao o ultimo botao clicado."""
+        spectro = self._spectro_controller
+        if spectro and spectro.active:
+            return 'spectro'
+        if getattr(self._forge_controller, 'active', False):
+            return 'forge'
+        if (self._ultron_payload or {}).get('state', {}).get('phase', 'idle') != 'idle':
+            return 'ultron'
+        return 'base'
+
+    def keyPressEvent(self, event):
+        text = event.text()
+        plain = not event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier)
+        if plain and text and text.isprintable() and text != ' ' and self._scene_header_visible and self._clean_screen() and not getattr(self, '_stage_open', False):
+            self._typing(); self._sync_dock()
+        if plain and text and text.isprintable() and text != ' ' and self._dock.type_text(text):
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def _sync_dock(self):
+        dock = self._dock
+        veil = self._opening_veil
+        visible = bool(self.isVisible() and self._scene_header_visible and self._overlay is None
+                       and not (veil and veil.isVisible())
+                       and getattr(self._forge_controller, 'phase', 'normal') in ('normal', 'preparing', 'ready')
+                       and self._hud_cam_stack.currentIndex() == 0)
+        if getattr(self, '_space_view', None) is not None and self._clean_screen():
+            visible = self._wants_dock() and visible
+            dock.set_slim(True)
+        if visible != dock.isVisible():
+            dock.setVisible(visible)
+            self.hud.dock_visible = visible
+            if visible:
+                dock.place(self.centralWidget().width(), self.centralWidget().height())
+                dock.raise_()
+                if self.isActiveWindow() and not isinstance(QApplication.focusWidget(), (QLineEdit, QTextEdit, QPlainTextEdit)):
+                    dock.input.setFocus()
+            self._position_pin()
+            self._place_security_panel()
+            if getattr(self._forge_controller, 'active', False):
+                self._forge_controller.layout()
+                dock.raise_()
+        if not visible:
+            return
+        dock.set_mode(self._scene_mode())
+        dock.set_state(self.hud.state, self.hud.speaking, self._muted, self.hud._amp_disp)
+
+    def _session_tick(self):
+        """Uma vez por segundo: janela pedida de fora e lembretes no horario."""
+        root = os.environ.get('DIEF_MANAGED_ROOT')
+        if root:
+            from core.single_instance import take_request
+            if take_request(root):
+                self._bring_forward()
+        self._session_ticks = getattr(self, '_session_ticks', 0) + 1
+        self._account_tick()
+        self._components_tick()
+        if self._session_ticks % 5 == 0 and self._ready and acesso.liberado():
+            from core import reminders
+            for item in reminders.due()[:3]:
+                claimed = reminders.claim(item['id'])
+                if claimed:
+                    self._show_reminder(claimed)
+
+    def _components_tick(self):
+        """As ferramentas terminam de chegar com o Jarvis aberto; avisa so no registro."""
+        if getattr(self, '_components_done', False) or self._session_ticks % 5:
+            return
+        from core import componentes
+        state = componentes.read()['estado']
+        if state == 'completo':
+            self._components_done = True
+            if getattr(self, '_components_seen', None):
+                import importlib
+                importlib.invalidate_caches()
+                self._log.append_log('SYS: Todas as ferramentas estão prontas.')
+        elif state != getattr(self, '_components_seen', None):
+            self._components_seen = state
+            if state == 'falhou':
+                self._log.append_log('SYS: ' + componentes.message())
+
+    def _bring_forward(self):
+        if self.isMinimized():
+            self.showFullScreen() if getattr(self, '_was_fullscreen', True) else self.showNormal()
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _show_reminder(self, item):
+        from core.reminder_notice import ReminderNotice
+        self._ui_sounds.play('reminder')
+        self._log.append_log('SYS: Lembrete: ' + item['message'])
+        notice = ReminderNotice(item, reduced=self.hud.motion_reduced)
+        self._reminder_notices = [n for n in getattr(self, '_reminder_notices', []) if n.alive] + [notice]
+        notice.show_at(len(self._reminder_notices) - 1)
+        from core import ronda
+        ronda.no_celular('Lembrete', item['message'], True)
+
     def _terminal_closed(self):
         self._pending_image_pin=False
         self._layout_scene(True)
@@ -3950,6 +4359,19 @@ class MainWindow(QMainWindow):
         names=('você:','you:',self._assistant_name.lower()+':','jarvis:','dief jarvis:')
         if str(text).lower().startswith(names):
             self._terminal.add_line(text)
+            spoken = str(text).split(':', 1)
+            if len(spoken) == 2 and not spoken[0].lower().startswith(('você', 'you')) and spoken[1].strip():
+                # Legenda: quem esta sem som ou longe do terminal ainda le a resposta.
+                reply = ' '.join(spoken[1].split())
+                strip = getattr(self._spectro_controller, 'strip', None)
+                if strip is not None:
+                    strip.say(reply)
+                if getattr(self,'_stage',None) is not None:self._stage_reply(reply)
+                if not self._clean_screen():self._dock.show_note(reply[:260] + ('…' if len(reply) > 260 else ''), seconds=min(18, 5 + len(reply) / 22))
+                if self._dock._pending:
+                    # A cena decide: se a resposta chegou e o modo nao mudou, foi recusa.
+                    wanted = self._dock._pending[0]
+                    QTimer.singleShot(1200, lambda: self._scene_mode() != wanted and getattr(self._forge_controller, 'phase', 'normal') == 'normal' and self._dock.mode_refused(reply[:260]))
 
     def _terminal_attach(self,path):
         import uuid
@@ -3983,19 +4405,21 @@ class MainWindow(QMainWindow):
         kind='photo:'+identifier
         if kind in self._pin_previews:
             return
-        if kind not in self._pin_capacity() and len(self._pin_capacity())>=6:
-            self._terminal.status.setText('Seis previas ja estao fixadas. Remova uma antes de fixar a foto.')
-            raise ValueError('Limite de seis previas fixadas.')
+        if kind not in self._pin_capacity() and len(self._pin_capacity())>=MAX_PINS:
+            self._terminal.status.setText('Oito peças já estão fixadas. Tire uma antes de fixar a foto.')
+            raise ValueError('Já há oito peças fixadas. Tire uma antes.')
         pixmap=QPixmap.fromImage(image_preview(attachment['path']))
         from core.hud_glass import PinnedPreviewFrame
-        frame=PinnedPreviewFrame(self._scene_stage);frame.setObjectName('PhotoPin');frame.set_semantic({'kind':'photo'})
-        frame.set_motion_reduced(_read_full_config().get('reduce_motion',False))
-        frame.setStyleSheet('QFrame#PhotoPin{background:transparent;border:0;} QLabel{background:transparent;border:0;color:#f2f7ff;}')
-        layout=QVBoxLayout(frame);layout.setContentsMargins(7,6,7,7);layout.setSpacing(4)
-        row=QHBoxLayout();restore=QLabel(attachment['name']);row.addWidget(restore,1);layout.addLayout(row)
-        label=QLabel();label.setAlignment(Qt.AlignmentFlag.AlignCenter);layout.addWidget(label,1)
-        self._pin_previews[kind]={'widget':frame,'view':None,'label':label,'restore':restore,'accent':'#a7dce2',
-            'data':{'kind':'photo','title':attachment['name'],'attachment_id':identifier},'pixmap':pixmap}
+        data={'kind':'photo','title':attachment['name'],'attachment_id':identifier}
+        if self._pins_3d():self._pin_previews[kind]={**self._pin_handle(kind,data),'data':data,'pixmap':pixmap};frame=self._pin_previews[kind]['widget']
+        else:
+            frame=PinnedPreviewFrame(self._scene_stage);frame.setObjectName('PhotoPin');frame.set_semantic({'kind':'photo'})
+            frame.set_motion_reduced(_read_full_config().get('reduce_motion',False))
+            frame.setStyleSheet('QFrame#PhotoPin{background:transparent;border:0;} QLabel{background:transparent;border:0;color:#f2f7ff;}')
+            layout=QVBoxLayout(frame);layout.setContentsMargins(7,6,7,7);layout.setSpacing(4)
+            row=QHBoxLayout();restore=QLabel(attachment['name']);row.addWidget(restore,1);layout.addLayout(row)
+            label=QLabel();label.setAlignment(Qt.AlignmentFlag.AlignCenter);layout.addWidget(label,1)
+            self._pin_previews[kind]={'widget':frame,'view':None,'label':label,'restore':restore,'accent':'#a7dce2','data':data,'pixmap':pixmap}
         self._pin_store.assets.mkdir(parents=True,exist_ok=True)
         asset=identifier+'.png'
         target=self._pin_store.assets/asset
@@ -4007,7 +4431,7 @@ class MainWindow(QMainWindow):
             self._pin_previews.pop(kind);frame.deleteLater();raise ValueError('Nao consegui salvar a foto fixada; cache anterior preservado.')
         self._pending_image_pin=False;frame.show();self._layout_scene(True)
         self._terminal.status.setText('Foto fixada no painel')
-        if not _read_full_config().get('reduce_motion',False):
+        if not self._pins_3d() and not _read_full_config().get('reduce_motion',False):
             self._projection_trace.begin(self._center_split.geometry().center(),frame.geometry().center(),'#a7dce2',compact=True)
 
     def _safe_pin_image(self,identifier):
@@ -4025,6 +4449,7 @@ class MainWindow(QMainWindow):
             self._sync_environment()
             return
         if not isinstance(name,str) or not name:return
+        if getattr(self,'_stage',None) is not None:self._stage_operation(name,state)
         if not self._environment.operation_event(state,name):return
         self._execution.record(name,state)
         if state in ('failed','uncertain'):self._ui_sounds.play('warning')
@@ -4040,6 +4465,7 @@ class MainWindow(QMainWindow):
             return
         if state in ('running','pending'):
             self._execution_settle.stop()
+            if self._clean_screen():return
             if not self._terminal.isVisible() or self._scene_stage.width()>=900:
                 first=not self._execution.isVisible()
                 self._execution.show_panel(_read_full_config().get('reduce_motion',False))
@@ -4057,6 +4483,7 @@ class MainWindow(QMainWindow):
         if not (terminal or execution): return avatar,target
         bottom_pins=[item['widget'].geometry() for item in self._pin_previews.values() if item['widget'].geometry().center().y()>h*.5]
         reserve=max((h-rect.top()+10 for rect in bottom_pins),default=0)
+        reserve=max(reserve,self._dock_reserved())
         available=max(210,h-120-reserve)
         panel_width=min(380,max(240,int(w*.29)))
         if w<900:
@@ -4324,7 +4751,6 @@ class MainWindow(QMainWindow):
         Returns True on success.
         """
         try:
-            import math
             import PIL.Image
             import PIL.ImageDraw
             import PIL.ImageFilter
@@ -4709,11 +5135,15 @@ class MainWindow(QMainWindow):
             self._opening_veil.setGeometry(self._scene_stage.rect());self._opening_veil.raise_()
         if hasattr(self, "_floating_controls"):
             self._floating_controls.raise_()
+        if hasattr(self, '_dock'):
+            self._dock.place(self.centralWidget().width(), self.centralWidget().height())
+            self._place_security_panel()
         QTimer.singleShot(0, self._layout_scene)
         QTimer.singleShot(0, self._position_overlays)
 
     def changeEvent(self,event):
         super().changeEvent(event)
+        if event.type()==QEvent.Type.ActivationChange and getattr(self,'_account_sync',None) and self.isActiveWindow():self._account_sync.nudge()
         if event.type()==QEvent.Type.WindowStateChange and hasattr(self,'_ui_sounds'):
             self._ui_sounds.scene(visible=self.isVisible() and not self.isMinimized() and self._environment.started)
         if event.type()==QEvent.Type.WindowStateChange and getattr(self,'_visual_scene',None):
@@ -4729,6 +5159,10 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self,event):
         self._closed_for_shutdown=True
+        if getattr(self,'_account_sync',None):
+            self._account_sync.stop()
+            try:self._account_sync.farewell()
+            except Exception:pass
         if getattr(self,'_spectro_controller',None):self._spectro_controller.close()
         if getattr(self,'_live_pins',None):self._live_pins.close()
         controller=getattr(self,'_forge_controller',None)
@@ -4764,7 +5198,14 @@ class MainWindow(QMainWindow):
         self._scene_layout_ready=True
         self._start_environment()
 
+    # Este filtro recebe TODO evento de TODA tela. O que nao interessa sai na primeira linha:
+    # antes, montar uma pagina gastava mais tempo aqui do que criando os controles.
+    _EVENTOS=frozenset((QEvent.Type.MouseButtonRelease,QEvent.Type.KeyPress,QEvent.Type.MouseButtonPress,QEvent.Type.MouseButtonDblClick,QEvent.Type.Hide,QEvent.Type.Resize))
+
     def eventFilter(self, watched, event):
+        kind=event.type()
+        if kind not in self._EVENTOS:return False
+        if kind in (QEvent.Type.Hide,QEvent.Type.Resize) and watched is not getattr(self,'_content_panel',None) and watched is not getattr(self,'_scene_stage',None):return False
         from PyQt6 import sip
         if getattr(self,'_closed_for_shutdown',False) or sip.isdeleted(self) or isinstance(watched,QWidget) and sip.isdeleted(watched):return False
         owned=isinstance(watched,QWidget) and (watched is self or self.isAncestorOf(watched))
@@ -4788,16 +5229,21 @@ class MainWindow(QMainWindow):
             if event.type()==QEvent.Type.MouseButtonDblClick:
                 self.showNormal() if self.isMaximized() else self.showMaximized()
                 return True
+        if watched is getattr(self,'_content_panel',None) and event.type()==QEvent.Type.Hide and getattr(self,'_space_view',None) is not None:
+            self._stage_card(None)
         if watched is getattr(self,"_scene_stage",None) and event.type()==QEvent.Type.Resize:
             self._layout_scene()
         return super().eventFilter(watched,event)
 
     def _connection_changed(self, connected, model):
         revision=getattr(self,'_connection_status',{}).get('revision',0)+1
+        if connected:
+            self._offline_reason = None
+            self._dock.set_connection('', '')
         self._connection_status = {"connected":connected,"model":model,'revision':revision}
         if connected and not getattr(self,'_arrival_done',False):
             self._arrival_done = True
-            self._ensure_content_renderer()
+            if self._stage is None:self._ensure_content_renderer()
             if not _read_full_config().get('reduce_motion',False) and not self._environment.entrance:
                 rect = self._center_split.geometry()
                 initial = QRect(rect)
@@ -4820,8 +5266,7 @@ class MainWindow(QMainWindow):
         self._pin_layout_reserved=False
         self._position_pin()
         for layer in (getattr(self,'_space_fallback',None),self._space_view):
-            if layer: layer.setGeometry(self._scene_stage.rect());layer.lower()
-        if getattr(self,'_space_fallback',None):self._space_fallback.lower()
+            if layer and layer.geometry()!=self._scene_stage.rect():layer.setGeometry(self._scene_stage.rect())
         active=self._content_panel.isVisible()
         kind=(self._presentation or {}).get("model",{}).get("kind","data")
         self.hud.news_projection=active and kind in ('news','status')
@@ -4879,6 +5324,10 @@ class MainWindow(QMainWindow):
             elif kind in ('gmail','whatsapp'):
                 avatar_top=target.bottom()+12
                 avatar=QRect(int(w*.08),avatar_top,int(w*.84),max(100,h-avatar_top))
+        if active:
+            # A resposta termina antes da barra de comando, nunca atras dela.
+            limit=h-self._dock_reserved()-8
+            if target.bottom()>limit:target.setBottom(max(target.top()+160,limit))
         previous_animations=list(self._scene_animations)
         self._scene_animations=[]
         for widget,rect in ((self._center_split,avatar),(self._content_panel,target)):
@@ -4906,6 +5355,7 @@ class MainWindow(QMainWindow):
             label.raise_()
         self._content_panel.raise_()
         self._position_pin()
+        if getattr(self,'_dock',None) and self._dock.isVisible():self._dock.raise_()
         if animate and active and kind not in ('news','status') and not _read_full_config().get('reduce_motion',False):
             accents={'weather':'#8bcfea','tasks':'#70dfb7','calendar':'#efcc87','gmail':'#ee8881','whatsapp':'#71e2b0','memory':'#bdafe9'}
             self._projection_trace.begin(self._center_split.geometry().center(),target.center(),accents.get(kind,'#9bd0e8'))
@@ -4913,8 +5363,8 @@ class MainWindow(QMainWindow):
 
         if veil and not veil.released:veil.raise_()
         if getattr(self,'_overlay',None) is not None and not self._ready:
-            self._center_split.hide()
-            self._overlay.raise_()
+            if self._stage is not None:self._center_split.hide()
+            if self._overlay.isVisible():self._overlay.raise_()
 
         if getattr(self,'_visual_scene',None):
             self._visual_scene.reflow()
@@ -4989,6 +5439,8 @@ class MainWindow(QMainWindow):
         if self._ultron_payload and self._ultron_payload.get('state',{}).get('phase')!='idle':
             self._ultron_clock.enqueue(content,text.get('at') if isinstance(text,dict) else None,text.get('duration') if isinstance(text,dict) else None)
         if getattr(self,'_visual_scene',None):self._visual_scene.enqueue(text)
+        if getattr(self,'_space_view',None) is not None and getattr(self,'_stage',None) is not None:
+            self._stage_speech(content,text.get('at') if isinstance(text,dict) else None,text.get('duration') if isinstance(text,dict) else None)
         if self._presentation and self._presentation.get('narration_active') and not self._resting:
             if isinstance(text,dict):
                 self._presentation_clock.enqueue(content,text.get('at'),text.get('duration'))
@@ -4997,13 +5449,14 @@ class MainWindow(QMainWindow):
 
     def _reset_narration_timeline(self):
         self._narration_elapsed=0.
-        clock=getattr(self,'_neural_clock',None)
-        if clock:clock.reset()
+        for clock in (getattr(self,'_neural_clock',None),getattr(self,'_topic_clock',None)):
+            if clock:clock.reset()
 
     def _advance_presentation(self,seconds):
         from core.presentation_clock import valid_time
         if not valid_time(seconds) or seconds==0:return
         self._narration_elapsed=getattr(self,'_narration_elapsed',0.)+seconds
+        if getattr(self,'_topic_clock',None) is not None:self._stage_advance(seconds)
         neural_clock=getattr(self,'_neural_clock',None)
         if neural_clock and getattr(self,'_neural_request',None):
             neural_beat=neural_clock.advance(seconds)
@@ -5084,13 +5537,9 @@ class MainWindow(QMainWindow):
         if hasattr(self, "_pin_button"):
             self._position_pin()
         cw = self.centralWidget()
+        self._place_login()
         if self._overlay and self._overlay.isVisible():
-            ow, oh = 460, 390
-            self._overlay.setGeometry(
-                (cw.width()  - ow) // 2,
-                (cw.height() - oh) // 2,
-                ow, oh,
-            )
+            self._place_setup(self._overlay)
             self._overlay.raise_()
         if self._remote_overlay and self._remote_overlay.isVisible():
             ow, oh = RemoteKeyOverlay._OW, RemoteKeyOverlay._OH
@@ -5198,13 +5647,15 @@ class MainWindow(QMainWindow):
         self._drawer_btn.clicked.connect(self._toggle_drawer)
         lay.addWidget(self._drawer_btn)
 
-        from PyQt6.QtWidgets import QStyle
-        from core.workspace_panels import panel_icon
+        from core.ui_assets import glyph
         terminal_button=QPushButton()
-        terminal_button.setIcon(panel_icon(self.style(),QStyle.StandardPixmap.SP_MessageBoxInformation))
+        terminal_button.setIcon(glyph('terminal'))
         terminal_button.setFixedSize(26,26);terminal_button.setToolTip('Terminal de conversa')
         terminal_button.setAccessibleName('Terminal de conversa');terminal_button.setStyleSheet(self._drawer_btn.styleSheet())
-        terminal_button.clicked.connect(self._open_terminal);lay.addWidget(terminal_button)
+        terminal_button.clicked.connect(self._toggle_terminal);lay.addWidget(terminal_button)
+        for icon,label,call in (('minus','Minimizar',self.showMinimized),('x','Fechar o Jarvis',self.close)):
+            button=QPushButton();button.setIcon(glyph(icon));button.setFixedSize(26,26);button.setToolTip(label);button.setAccessibleName(label)
+            button.setStyleSheet(self._drawer_btn.styleSheet());button.setCursor(Qt.CursorShape.PointingHandCursor);button.clicked.connect(call);lay.addWidget(button)
         lay.addStretch()
 
         mid = QVBoxLayout(); mid.setSpacing(1)
@@ -5596,12 +6047,11 @@ class MainWindow(QMainWindow):
     def _toggle_drawer(self, checked: bool):
         if checked:
             from core.settings_hub import SettingsHub
-            if getattr(self,"_settings_hub",None):
-                self._settings_hub.close()
-                self._settings_hub.deleteLater()
-            self._settings_hub=SettingsHub(self,API_FILE,C)
-            self._settings_hub.showFullScreen()
-            self._drawer_btn.setChecked(False)
+            hub=getattr(self,"_settings_hub",None);self._drawer_btn.setChecked(False)
+            if hub is not None and hub.isVisible():hub.raise_();hub.activateWindow();return
+            if hub is None:hub=self._settings_hub=SettingsHub(self,API_FILE,C)
+            else:hub.reabrir()
+            self._fundo_das_configs(hub);hub.abrir()
             return
             self._close_controls()
             self._position_quick_drawer()
@@ -5610,7 +6060,39 @@ class MainWindow(QMainWindow):
         else:
             self._quick_drawer.hide()
 
+    def _fundo_das_configs(self,hub):
+        """O proprio mundo do tema, desfocado, atras das configuracoes. Uma foto por tema basta."""
+        if getattr(self,'_stage',None) is None:return
+        from core import themes
+        now=themes.current()['id'];kept=getattr(self,'_fundo_configs',None)
+        if kept is None or kept[0]!=now:
+            picture=self._stage.grab()
+            if picture.isNull():return
+            kept=self._fundo_configs=(now,picture.scaled(480,270,Qt.AspectRatioMode.KeepAspectRatioByExpanding,Qt.TransformationMode.SmoothTransformation))
+        hub.set_backdrop(kept[1])
+
+    def _aquecer_configs(self):
+        """Deixa as configuracoes prontas enquanto ninguem pediu, uma parte por vez."""
+        if getattr(self,'_closed_for_shutdown',False) or getattr(self,'_settings_hub',None) is not None or not acesso.liberado():return
+        if self.isMinimized() or not self.isVisible() or str(getattr(self.hud,'state','')) in ('SPEAKING','THINKING','PROCESSING'):QTimer.singleShot(4000,self._aquecer_configs);return
+        from core.settings_hub import SettingsHub
+        self._settings_hub=SettingsHub(self,API_FILE,C,aos_poucos=True);self._fundo_das_configs(self._settings_hub)
+
+    def _descartar_configs(self):
+        """Conta ou tema novo: a tela guardada nao serve mais. A que esta aberta fica."""
+        hub=getattr(self,'_settings_hub',None)
+        if hub is not None and not hub.isVisible():self._settings_hub=None;hub._leaving=True;hub.close();hub.deleteLater();QTimer.singleShot(5000,self._aquecer_configs)
+
+    def open_connection(self,identifier):
+        """Conexoes, ja com o passo a passo deste servico."""
+        if not acesso.liberado():return
+        hub=getattr(self,'_settings_hub',None)
+        if hub is None or not hub.isVisible():self._open_settings_tab('connections');hub=self._settings_hub
+        else:hub.open_page('connections')
+        hub.services_page.escolher(identifier,True)
+
     def _open_settings_tab(self,index):
+        if not acesso.liberado():return
         self._toggle_drawer(True)
         if isinstance(index,str):
             self._settings_hub.open_page(index)
@@ -5897,6 +6379,7 @@ class MainWindow(QMainWindow):
         if forge and forge.active:return
         if not isinstance(data, dict) or data.get("kind") not in ("weather", "system", "tasks", "calendar", "news", "files", "data", "memory", "search", "status", "gmail", "whatsapp"):
             return
+        if getattr(self,'_pins_3d',bool)() and self._pin_answer(data):return
         lock=getattr(self,'_refresh_lock',None)
         if lock and data.get('id')!=lock and data.get('refreshOwner')!=lock:return
         if data.get('refreshTransaction') and data.get('id'):
@@ -5959,6 +6442,9 @@ class MainWindow(QMainWindow):
                     self._presentation['focus']=index
                     if self.hud.news_content:
                         self.hud.news_content={**self.hud.news_content,'focus':index}
+                    elif getattr(self,'_stage',None) is not None:
+                        self._stage_run(f'palco.cardFocus({index})')
+                    if self.hud.news_content:
                         if self.hud._spatial_core and not self.hud._spatial_core.failed:
                             self.hud._spatial_core.sync_news(self.hud.news_content)
             except (ValueError,IndexError):
@@ -5978,6 +6464,7 @@ class MainWindow(QMainWindow):
             self._content_spatial.page().setBackgroundColor(QColor(Qt.GlobalColor.transparent))
             self._content_spatial.unavailable.connect(self._render_presentation)
             self._content_spatial.page().urlChanged.connect(self._spatial_navigation)
+            self._content_spatial.loadFinished.connect(lambda ok: ok and self._dress(self._content_spatial))
             self._content_spatial.loadFinished.connect(self._presentation_loaded)
             self._content_layout.addWidget(self._content_spatial, stretch=1)
             self._content_spatial.sync({'visible':False})
@@ -5999,6 +6486,7 @@ class MainWindow(QMainWindow):
     def _sync_presentation_view(self, data):
         self._ensure_content_renderer()
         ready = self._content_spatial and not self._content_spatial.failed
+        if getattr(self,'_stage',None) is not None: self._stage_card(data)
         self._content_display.setStyleSheet(f'QTextEdit {{ background:transparent; color:{C.WHITE}; border:0; padding:4px; }}')
         self._content_display.setVisible(not ready)
         for i in range(self._native_content_header.count()):
@@ -6020,7 +6508,7 @@ class MainWindow(QMainWindow):
                 self.hud.news_content=None
                 if core:core.sync_news(None)
             self._content_spatial.sync({**data, "narrationDriven":bool(data.get('narrationDriven') and (self._presentation.get('narration_active') or self._presentation.get('paused'))), "audioOrigin": self._presentation_clock.elapsed,
-                "newsFusion":fused,"color": C.PRI, "focus": self._presentation.get("focus", 0),"motion":"reduced" if _read_full_config().get('reduce_motion',False) else 'full'})
+                "newsFusion":fused,"color": themes.tint(C.PRI), "focus": self._presentation.get("focus", 0),"motion":"reduced" if _read_full_config().get('reduce_motion',False) else 'full'})
         elif self.hud._spatial_core:
             self.hud.news_content=None
             self.hud._spatial_core.sync_news(None)
@@ -6058,7 +6546,7 @@ class MainWindow(QMainWindow):
                 lines += [f'{label}: {shown_number(data.get(key))}{unit}' for key,label,unit in
                           (('cpu_percent','CPU','%'),('ram_percent','RAM','%'),('gpu_percent','GPU','%'),('cpu_temp_c','Temperatura','°C'))]
             elif data['kind']=='tasks':
-                lines += [f'{shown_number(data.get("count"))} tarefas pendentes']
+                lines += [('1 tarefa pendente' if data.get('count') == 1 else f'{shown_number(data.get("count"))} tarefas pendentes')]
             lines += [record_text(item) for item in data.get("items", [])]
             if not any(lines):
                 lines = ["Nenhum registro local disponível."]
@@ -6112,12 +6600,15 @@ class MainWindow(QMainWindow):
         self._ui_sounds.play('pin')
         from core.presentation_model import normalize_model
         data=normalize_model(data)
-        kind=data['kind']
+        kind=data.get('pin_key') or data['kind']
         prior_keys=self._pin_capacity()
         previous=copy.deepcopy(self._pin_previews[kind]['data']) if kind in self._pin_previews else None
         if kind not in self._pin_previews:
-            if kind not in prior_keys and len(prior_keys)>=6:
-                raise ValueError('Ja ha seis previas fixadas. Desfixe uma antes de adicionar outra.')
+            if kind not in prior_keys and len(prior_keys)>=MAX_PINS:
+                raise ValueError('Já há oito peças fixadas. Tire uma antes de pôr outra.')
+            if self._pins_3d():
+                self._pin_previews[kind]=self._pin_handle(kind,data)
+        if kind not in self._pin_previews:
             from core.hud_glass import PinnedPreviewFrame
             frame=PinnedPreviewFrame(self._scene_stage)
             frame.set_motion_reduced(_read_full_config().get('reduce_motion',False))
@@ -6138,7 +6629,7 @@ class MainWindow(QMainWindow):
             label.setMinimumSize(1,1);label.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Ignored);layout.addWidget(label,1)
             view=None
             if SpatialCoreView and os.environ.get('QT_QPA_PLATFORM')!='offscreen':
-                view=SpatialCoreView(frame,'presentation.html');layout.addWidget(view,1)
+                view=SpatialCoreView(frame,'presentation.html');view.loadFinished.connect(lambda ok,v=view: ok and self._dress(v));layout.addWidget(view,1)
                 view.page().setBackgroundColor(QColor(Qt.GlobalColor.transparent))
                 view.unavailable.connect(lambda k=kind:self._pin_fallback(k))
                 view.ready.connect(lambda k=kind,v=view:self._pin_ready(k,v))
@@ -6153,7 +6644,7 @@ class MainWindow(QMainWindow):
             raise ValueError('Nao consegui salvar a previa. O cache anterior foi preservado.')
         self._pin_previews[kind]['widget'].show()
         self._position_pin()
-        if not _read_full_config().get('reduce_motion',False):
+        if not self._pins_3d() and not _read_full_config().get('reduce_motion',False):
             self._projection_trace.begin(self._center_split.geometry().center(),self._pin_previews[kind]['widget'].geometry().center(),self._pin_previews[kind]['accent'],compact=True)
 
     def _pin_fallback(self,kind):
@@ -6169,10 +6660,13 @@ class MainWindow(QMainWindow):
             preview['label'].hide()
 
     def _tick_live_pins(self):
+        if not acesso.liberado():return
         if getattr(self,'_closed_for_shutdown',False) or not self._ready or self.isMinimized() or not self.isVisible():return
         forge=getattr(self,'_forge_controller',None)
         if (forge and forge.active) or not any(pin['widget'].isVisible() for pin in self._pin_previews.values()):return
-        self._live_pins.tick(self._pin_previews)
+        self._live_pins.tick(self._pin_previews);self._pins_plain_tick()
+        self._pin_beat=(getattr(self,'_pin_beat',0)+1)%20
+        if not self._pin_beat:self._fixos_sync()          # 'em 42 min' anda sozinho
 
     def _apply_live_pin(self,result):
         if not self._live_pins.accept(result,self._pin_previews):return
@@ -6201,6 +6695,7 @@ class MainWindow(QMainWindow):
             summary='\n'.join(text for item in items[:2] if (text:=record_text(item))) or data.get('emptyText') or data.get('text') or 'Nenhum item disponível.'
             if kind=='tasks':
                 summary=f"{shown_number(data.get('count'))} pendentes\n"+summary
+        if kind.partition(':')[0] in ('market','score','home','clock','timer') or ':' in kind and data.get('kind')=='weather':summary=self._pin_plain(data)
         preview['label'].setText(summary[:500]);preview['widget'].setAccessibleName(data.get('title',kind)+' · '+summary[:500])
         state=data.get('live') or {}
         if state.get('stale'):
@@ -6210,6 +6705,7 @@ class MainWindow(QMainWindow):
         view=preview['view']
         ready=view and not view.failed
         preview['label'].setVisible(not (ready and view._ready))
+        if live:self._fixos_sync()
         if ready:
             payload={**data,'compact':True,'framed':True,'narrationDriven':False,'rebuild':not live,'color':preview['accent'],
                      'motion':'reduced' if _read_full_config().get('reduce_motion',False) else 'full'}
@@ -6222,6 +6718,8 @@ class MainWindow(QMainWindow):
 
     def _expand_pin(self,kind):
         preview=self._pin_previews.get(kind)
+        if preview and preview.get('peca') and preview['data'].get('kind') in ('market','score','home','clock','timer','note'):
+            self._stage_run(f'palco.fixos?.chamar({json.dumps(kind)})');return
         if preview and kind.startswith('forge:'):
             self._log.append_log('SYS: Artefato FORJA fixado: '+str(preview['data'].get('title','')))
             return
@@ -6252,10 +6750,10 @@ class MainWindow(QMainWindow):
 
     def _position_pin(self):
         self._pin_button.hide()
-        w,h=self._scene_stage.width(),self._scene_stage.height()
+        w,h=self._scene_stage.width(),max(200,self._scene_stage.height()-self._dock_reserved())
         if getattr(self,'_pin_layout_reserved',False):w=max(1,int(w*.49))
         from core.pin_layout import arrange
-        rectangles=arrange(self._pin_previews,w,h)
+        rectangles=arrange(self._pin_previews,w,h,grande=self._pins_3d())
         for kind,preview in self._pin_previews.items():
             x,y,width,height=rectangles[kind]
             preview['widget'].setGeometry(x,y,width,height);preview['widget'].raise_()
@@ -6264,6 +6762,7 @@ class MainWindow(QMainWindow):
                 preview['label'].setPixmap(preview['pixmap'].scaled(max(20,width-16),max(20,height-44),Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation))
             title=preview['data'].get('title',kind)
             preview['restore'].setText(preview['restore'].fontMetrics().elidedText(title,Qt.TextElideMode.ElideRight,max(40,width-52)))
+        self._fixos_sync()
 
     def interface_snapshot(self):
         model = self._presentation or {}
@@ -6349,7 +6848,7 @@ class MainWindow(QMainWindow):
             if action == "inspect":
                 pass
             elif action == 'spectro':
-                if getattr(self,'_closed_for_shutdown',False):raise ValueError('O Jarvis esta encerrando; o Espectro nao sera reaberto.')
+                if getattr(self,'_closed_for_shutdown',False):raise ValueError('O Jarvis esta encerrando; o modo Astral nao sera reaberto.')
                 if value in ('observe_current','resume_observation'):
                     provider=getattr(self,'_spectro_context_provider',None)
                     current=provider() if callable(provider) else None
@@ -6362,7 +6861,7 @@ class MainWindow(QMainWindow):
                 from core.spectro import SpectroController
                 if self._spectro_controller is None:self._spectro_controller=SpectroController(self)
                 settings=json.loads(request.get('setting') or '{}')
-                if not isinstance(settings,dict):raise ValueError('Informe os ajustes do Espectro como objeto.')
+                if not isinstance(settings,dict):raise ValueError('Informe os ajustes do modo Astral como objeto.')
                 if value=='observe_current':
                     target=current.get('spectro_target')
                     if not isinstance(target,dict) or not target.get('ok'):raise ValueError('Selecione um aplicativo valido antes de autorizar.')
@@ -6415,7 +6914,7 @@ class MainWindow(QMainWindow):
                 elif corner in corners:
                     from core.pin_layout import arrange
                     width,height=self._scene_stage.width(),self._scene_stage.height()
-                    current=arrange(self._pin_previews,width,height)
+                    current=self._pin_boxes(width,height)
                     top=min(84,max(12,height//5));available=max(1,height-top-12)
                     for key,item in self._pin_previews.items():
                         if item.get('placement'):continue
@@ -6440,8 +6939,8 @@ class MainWindow(QMainWindow):
                 from core.pin_layout import arrange
                 layout_error=None
                 try:
-                    rectangles=arrange(self._pin_previews,self._scene_stage.width(),self._scene_stage.height(),strict=True)
-                    if corner in corners:
+                    rectangles=self._pin_boxes(self._scene_stage.width(),self._scene_stage.height(),strict=True)
+                    if corner in corners and not self._pins_3d():
                         x,y,rw,rh=rectangles[value]
                         right=max(12,width-rw-12);bottom=max(top,height-rh-12);middle=top+max(0,(available-rh)//2)
                         wanted=((12,bottom),(right,bottom),(12,top),(right,top),(12,middle),(right,middle))[corners[corner]]
@@ -6522,8 +7021,8 @@ class MainWindow(QMainWindow):
                 retheme_all_widgets(old, current_palette())
                 if self._presentation:
                     self._render_presentation()
-                config = _read_full_config(); config["ui_color"] = value
-                API_FILE.write_text(json.dumps(config, indent=4), encoding="utf-8")
+                from memory.config_manager import mutate_config
+                mutate_config(lambda config: config.update(ui_color=value), path=API_FILE)
             elif action == "focus":
                 if not self._presentation or not self._presentation.get("items"):
                     raise ValueError("Não há itens para selecionar.")
@@ -6536,9 +7035,13 @@ class MainWindow(QMainWindow):
                 self._render_presentation()
             elif action in ("pin", "unpin"):
                 from core.pin_targets import pin_target
+                asked=value
+                if action=='pin' and self._pin_direct(asked):
+                    request['result']={'ok':True,'fixado':True,'screen':self.interface_snapshot()}
+                    return
                 value=pin_target(value)
                 if action=='unpin':
-                    kind=value or (self._presentation or {}).get('model',{}).get('kind')
+                    kind=self._pin_key_of(asked) or value or (self._presentation or {}).get('model',{}).get('kind')
                     if not kind or kind not in self._pin_previews:
                         raise ValueError('Nenhuma prévia desse assunto está fixada.')
                     self._remove_pin(kind)
@@ -6562,6 +7065,20 @@ class MainWindow(QMainWindow):
                     self._content_panel.hide()
                     self._settle_timer.stop()
                     self._layout_scene(True)
+            elif action == 'pin_model':
+                model=json.loads(value);key=model.get('pin_key') or model['kind'];self._pin_data({'source':'Pedido da pessoa','narrationDriven':False,**model});QTimer.singleShot(60,self._tick_live_pins)
+                request['result']={'ok':key in self._pin_previews,'chave':key,'screen':self.interface_snapshot()}
+                return
+            elif action == 'size_pin':
+                request['result']={**self._pin_size(value,request.get('setting','')),'screen':self.interface_snapshot()}
+                return
+            elif action == 'pin_note':
+                previous = (self._pin_previews.get('note') or {}).get('data', {}).get('text')
+                self._pin_data({'kind': 'note', 'title': 'NOTA', 'text': str(value)[:500], 'items': [], 'source': 'Nota local', 'narrationDriven': False})
+                request['result'] = {'ok': True, 'previous': previous, 'screen': self.interface_snapshot()}
+                return
+            elif action == 'open_settings':
+                self._open_settings_tab(value or 'profile')
             elif action == "setting":
                 setting = request.get("setting")
                 config = _read_full_config()
@@ -7025,7 +7542,7 @@ class MainWindow(QMainWindow):
         cw  = self.centralWidget()
         ow, oh = RemoteKeyOverlay._OW, RemoteKeyOverlay._OH
         ov  = RemoteKeyOverlay(url, key, auto_login_url=auto, manual_url=manual,
-                               expiry_secs=600, parent=cw)
+                               expiry_secs=600, parent=self._overlay_host())
         ov.set_new_key_callback(self.on_remote_clicked)
         ov.setGeometry(
             (cw.width()  - ow) // 2,
@@ -7382,7 +7899,7 @@ class MainWindow(QMainWindow):
             cfg.get("user_name", ""),
             cfg.get("ui_color", "") or DEFAULT_UI_COLOR,
             cfg.get("voice_name", ""),
-            parent=cw,
+            parent=self._overlay_host(),
         )
         ow, oh = CustomizeOverlay._OW, CustomizeOverlay._OH
         oh = min(oh, cw.height() - 16)
@@ -7398,6 +7915,8 @@ class MainWindow(QMainWindow):
 
     def _preview_ui_color(self, hex_color: str):
         """Live preview — paints the whole interface the new colour (does NOT write to config)."""
+        if themes.installed():
+            return  # a cor vem do tema da conta
         old = current_palette()
         if apply_ui_accent(hex_color):
             retheme_all_widgets(old, current_palette())
@@ -7466,7 +7985,7 @@ class MainWindow(QMainWindow):
     # ── Audio devices ────────────────────────────────────────────────────────
 
     def _open_audio_devices(self):
-        ov = AudioDeviceOverlay(parent=self.centralWidget())
+        ov = AudioDeviceOverlay(parent=self._overlay_host())
         ov.picked.connect(self._on_audio_devices_applied)
         self._centre_overlay(ov)
         self._audio_overlay = ov            # keep a reference so it isn't GC'd
@@ -7479,7 +7998,7 @@ class MainWindow(QMainWindow):
     # ── Memory panel ─────────────────────────────────────────────────────────
 
     def _open_memory_panel(self):
-        ov = MemoryOverlay(parent=self.centralWidget())
+        ov = MemoryOverlay(parent=self._overlay_host())
         self._centre_overlay(ov)
         self._memory_overlay = ov
 
@@ -7487,8 +8006,9 @@ class MainWindow(QMainWindow):
 
     def _show_confirm_banner(self, title: str, detail: str):
         self._hide_confirm_banner()
-        ov = ConfirmBanner(title, detail, parent=self)
-        ov.setWindowFlag(Qt.WindowType.Dialog,True)
+        ov = ConfirmBanner(title, detail, parent=self._overlay_host())
+        ov.setWindowFlags(Qt.WindowType.Dialog|Qt.WindowType.FramelessWindowHint)
+        ov.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         ov.setWindowModality(Qt.WindowModality.ApplicationModal)
         ov.answered.connect(self._on_confirm_answered)
         ov.adjustSize()
@@ -7496,6 +8016,8 @@ class MainWindow(QMainWindow):
         ov.move(center.x()-ov.width()//2,center.y()-ov.height()//2)
         ov.show();ov.raise_();ov.activateWindow()
         self._confirm_overlay = ov
+        from core.confirm import TIMEOUT_SECONDS
+        expiry=QTimer(ov);expiry.setSingleShot(True);expiry.timeout.connect(lambda:ov.answered.emit(False));expiry.start(int(TIMEOUT_SECONDS*1000))
 
     def _hide_confirm_banner(self):
         ov = getattr(self, "_confirm_overlay", None)
@@ -7518,7 +8040,7 @@ class MainWindow(QMainWindow):
     def _open_plugin_manager(self):
         plugins = self.get_plugins() if self.get_plugins else []
         cw = self.centralWidget()
-        ov = PluginManagerOverlay(plugins, parent=cw)
+        ov = PluginManagerOverlay(plugins, parent=self._overlay_host())
         ov.adjustSize()
         ov.setGeometry(
             (cw.width()  - ov.width())  // 2,
@@ -7532,7 +8054,7 @@ class MainWindow(QMainWindow):
     def _open_plugin_settings(self):
         sections = self.get_plugin_settings() if self.get_plugin_settings else []
         cw = self.centralWidget()
-        ov = PluginSettingsOverlay(sections, parent=cw)
+        ov = PluginSettingsOverlay(sections, parent=self._overlay_host())
         ow = PluginSettingsOverlay._OW
         oh = min(560, cw.height() - 16)
         ov.setGeometry(
@@ -7594,7 +8116,8 @@ class MainWindow(QMainWindow):
             self._apply_state("MUTED")
             self._log.append_log('SYS: Microfone desligado.' + (f" {note}" if note else ""))
         else:
-            self._apply_state("LISTENING")
+            # Sem IA conectada o microfone liga, mas ninguem esta ouvindo ainda.
+            self._apply_state("OFFLINE" if getattr(self, '_offline_reason', None) else "LISTENING")
             self._log.append_log('SYS: Microfone ativo.' + (f" {note}" if note else ""))
 
     def _style_mute_btn(self):
@@ -7676,9 +8199,17 @@ class MainWindow(QMainWindow):
         if not API_FILE.exists(): return False
         try:
             d = json.loads(API_FILE.read_text(encoding="utf-8"))
-            return bool(d.get("gemini_api_key")) and bool(d.get("os_system"))
+            return (bool(d.get("gemini_api_key")) or d.get("offline_mode") is True) and bool(d.get("os_system"))
         except Exception:
             return False
+
+    def _place_setup(self, overlay):
+        cw = self.centralWidget()
+        ow, oh = min(overlay._OW, cw.width() - 24), min(overlay._OH, cw.height() - 24)
+        left = (cw.width() - ow) // 2
+        if themes.installed() and cw.width() > ow * 1.7:
+            left = cw.width() - ow - round(cw.width() * .06)
+        overlay.setGeometry(left, (cw.height() - oh) // 2, ow, oh)
 
     def _show_setup(self):
         if self._overlay is not None:
@@ -7687,21 +8218,17 @@ class MainWindow(QMainWindow):
         self._ready=False
         self._center_split.hide()
         self._scene_header_visible=False
+        if getattr(self,'_stage',None) is not None:self._stage_run('palco.entry.aside(true)')
         for label in (self._title_lbl,self._clock_lbl,self._date_lbl):
             label.hide()
         if getattr(self,'_opening_veil',None):
             self._opening_veil.hub_visible=False
             self._opening_veil.update()
-        ov = SetupOverlay(self.centralWidget())
-        cw = self.centralWidget()
-        ow, oh = 460, 390
-        ov.setGeometry(
-            (cw.width()  - ow) // 2,
-            (cw.height() - oh) // 2,
-            ow, oh,
-        )
+        ov = SetupOverlay(self._overlay_host())
+        self._place_setup(ov)
         ov.done.connect(self._on_setup_done)
-        ov.show()
+        # Antes da chave e das preferencias vem o login; sem conta esta tela nem aparece.
+        ov.setVisible(acesso.liberado() and self._stage is None or getattr(self, '_stage_woke', False))
         ov.raise_()
         self._overlay = ov
 
@@ -7710,15 +8237,27 @@ class MainWindow(QMainWindow):
         try:
             with LOCK:
                 config = _read_full_config()
-                config.update(gemini_api_key=key, os_system=os_name, language="pt-BR")
+                if key:
+                    config.update(gemini_api_key=key, offline_mode=False)
+                elif not config.get('gemini_api_key') or getattr(self, '_offline_reason', '') == 'invalid_key':
+                    config['offline_mode'] = True
+                config.update(os_system=os_name, language="pt-BR")
+                if isinstance(self._overlay, SetupOverlay):
+                    config.update(self._overlay.profile())
                 atomic_write(API_FILE,json.dumps(config,indent=4,ensure_ascii=False).encode('utf-8'))
         except Exception as error:
             from core.connection_errors import describe
             message=describe(error)
             if isinstance(self._overlay,SetupOverlay):
-                self._overlay.save_status.setText(message);self._overlay.save_status.show()
+                self._overlay._status(message,'error')
             self._log.append_log('ERR: '+message)
             return
+        if isinstance(self._overlay, SetupOverlay) and self._overlay.wants_autostart():
+            try:
+                from core.windows_autostart import set_enabled
+                set_enabled(True)
+            except Exception as error:
+                self._log.append_log('SYS: Não consegui ativar a abertura com o Windows (' + type(error).__name__ + '). Tente em Configurações.')
         self._ready = True
         if self._overlay:
             self._overlay.hide()
@@ -7727,12 +8266,20 @@ class MainWindow(QMainWindow):
         if self._opening_veil:
             self._opening_veil.hub_visible=True
             self._opening_veil.update()
+        self.hud.light_shift=0
         self._center_split.show()
         self._layout_scene()
         self._start_environment()
-        self._apply_state("LISTENING")
+        if getattr(self,'_stage',None) is not None and self._environment.started:
+            if getattr(self, '_stage_woke', False):
+                self._scene_header_visible = True
+                self._stage_run('palco.entry.aside(false)')
+            else:
+                self._stage_awaken()
+        self._apply_state("OFFLINE")
         self._assistant_name = _read_full_config().get("assistant_name", "DIEF JARVIS") or "DIEF JARVIS"
-        self._log.append_log(f"SYS: Inicializado. SO={os_name.upper()}. {self._assistant_name} conectado.")
+        # A conexao so e anunciada quando o servidor responde.
+        self._log.append_log('SYS: Perfil salvo. ' + ('Conectando à IA.' if key else 'Funções locais disponíveis; conecte a IA quando quiser.'))
 
 
 class _RootShim:
@@ -7745,6 +8292,26 @@ class _RootShim:
 
 
 class JarvisUI:
+    on_connection_ready = None
+
+    def connect_service(self, identifier):
+        """Abre a pagina de conexoes ja ligando esta."""
+        self._win._call_sig.emit(lambda: self._win.open_connection(identifier))
+
+    def retune(self, changed):
+        """Ajuste fino mudou: o palco e a pagina aberta acompanham."""
+        def work():
+            self._win._tune_stage()
+            spectro = getattr(self._win, '_spectro_controller', None)
+            view = getattr(getattr(spectro, 'window', None), 'view', None)
+            if getattr(spectro, 'active', False) and hasattr(view, 'run'):
+                self._win._tune_stage(view)
+            hub = getattr(self._win, '_settings_hub', None)
+            page = getattr(hub, 'tuning_page', None)
+            if page is not None and hub.isVisible():
+                page.load()
+        self._win._call_sig.emit(work)
+
     @property
     def forge_runtime(self):
         from core.forge_host import runtime_for
@@ -7773,6 +8340,7 @@ class JarvisUI:
 
     def record_ultron_user(self,text):
         if not isinstance(text,str) or not text.strip():return
+        self._win._asked_sig.emit(text[:1000])
         target=None
         from core.spectro_commands import request as spectro_request
         parsed=spectro_request(text,True)
@@ -7812,6 +8380,9 @@ class JarvisUI:
 
     def operation_event(self,name,state):
         self._win._operation_sig.emit(name,state)
+    def operation_details(self,name,args):
+        """Do que se trata a acao que vai comecar; so escolhe o icone."""
+        self._win._operation_args[name]={key:value for key,value in args.items() if isinstance(value,(str,int,float))}
     def presentation_audio(self,seconds):
         self._win._presentation_audio_sig.emit(seconds)
 
@@ -7839,6 +8410,25 @@ class JarvisUI:
     def show_neural_memory(self, payload):
         self._win._neural_sig.emit(payload)
 
+    def on_gui(self, run, seconds=5):
+        """Executa na linha da interface e devolve o resultado; nao prende quem pediu."""
+        if QThread.currentThread() == self._win.thread():
+            return run()
+        box = {'done': threading.Event()}
+        def work():
+            try:
+                box['value'] = run()
+            except Exception as error:
+                box['error'] = error
+            finally:
+                box['done'].set()
+        self._win._call_sig.emit(work)
+        if not box['done'].wait(seconds):
+            raise ValueError('A interface está terminando outra coisa; isso acontece assim que ela liberar.')
+        if 'error' in box:
+            raise box['error'] if isinstance(box['error'], (ValueError, OSError)) else ValueError(f"{type(box['error']).__name__}: {box['error']}")
+        return box.get('value')
+
     def control_interface(self, action, value="", setting="", *, user_context=None):
         request = {"action": action, "value": value, "setting": setting, "done": threading.Event()}
         if action=='spectro' and value in ('observe_current','resume_observation'):
@@ -7856,6 +8446,8 @@ class JarvisUI:
         self._ultron_context_lock=threading.RLock()
         self._ultron_user={'text':'','serial':0}
         self._ultron_runtime=None
+        from core.windows_accessibility import preparar
+        preparar()
         self._app = QApplication.instance() or QApplication(sys.argv)
         from core.branding import initialize_application
         initialize_application(self._app)
@@ -7866,14 +8458,26 @@ class JarvisUI:
         ):
             self._app.installTranslator(self._translator)
         self._app.setStyle("Fusion")
+        if os.environ.get('QT_QPA_PLATFORM') != 'offscreen':
+            themes.install()
         self._win = MainWindow(face_path)
+        self._win._jarvis_ui = self
+        if themes.installed():
+            themes.wear(self._win._active_theme())
         self._win._spectro_context_provider=self.ultron_user_context
         from core import confirm
         confirm.bind(self.show_confirm,self.hide_confirm,self.write_log)
         self.root = _RootShim(self._app)
         from core.window_behavior import IdleCursor
         self._win._idle_cursor = IdleCursor(self._win)
+        if os.environ.get('QT_QPA_PLATFORM') != 'offscreen':
+            # A primeira pagina 3D muda o modo de desenho da janela; criada antes
+            # de mostrar, essa troca nao aparece como piscada.
+            self._win.resize(self._app.primaryScreen().size())
+            self._win._ensure_space()
+            self._win._account_preload()
         self._win.showFullScreen()
+        QTimer.singleShot(0, lambda: steady_window(self._win))
         ready_file=os.environ.get('DIEF_READY_FILE')
         if os.environ.get('DIEF_VALIDATION')=='1':
             from core.distribution_visual_probe import schedule
@@ -8040,11 +8644,27 @@ class JarvisUI:
     def set_state(self, state: str):
         self._win._state_sig.emit(state)
 
+    def offline_status(self, message: str, reason: str):
+        """Thread-safe: por que a IA esta fora e qual acao resolve."""
+        self._win._offline_sig.emit(message, reason)
+
+    def open_settings(self, page: str = 'profile'):
+        return self.control_interface('open_settings', page)
+
     def write_log(self, text: str):
+        text = str(text)
+        if not text.lower().startswith(('você:', 'voce:', 'you:')):
+            from core.accentuation import accent
+            text = accent(text)
         self._win._log_sig.emit(text)
 
+    def notice(self, text):
+        """Aviso curto na tela, para algo que a pessoa precisa resolver."""
+        self._win._notice_sig.emit(str(text))
+
     def wait_for_api_key(self):
-        while not self._win._ready:
+        # Nada da conversa comeca antes de uma conta do Painel conectada.
+        while not (self._win._ready and acesso.liberado()):
             time.sleep(0.1)
 
     def show_content(self, title: str, text: str):

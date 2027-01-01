@@ -15,11 +15,10 @@ from pathlib import Path
 
 import numpy as np
 
-try:
-    import cv2
-    _CV2 = True
-except ImportError:
-    _CV2 = False
+from core.componentes import missing
+from core.depois import Later
+
+cv2 = _CV2 = Later('cv2')
 
 try:
     import mss
@@ -88,7 +87,7 @@ def _compress(img_bytes: bytes, source_format: str = "PNG") -> tuple[bytes, str]
 def _capture_screen() -> tuple[bytes, str]:
 
     if not _MSS:
-        raise RuntimeError("mss is not installed. Run: pip install mss")
+        raise RuntimeError(missing('captura da tela'))
 
     with mss.mss() as sct:
         monitors = sct.monitors          # [0] = all combined, [1..n] = real screens
@@ -153,7 +152,7 @@ def _get_camera_index() -> int:
 
 def _capture_camera() -> tuple[bytes, str]:
     if not _CV2:
-        raise RuntimeError("OpenCV (cv2) is not installed. Run: pip install opencv-python")
+        raise RuntimeError(missing('câmera'))
 
     index   = _get_camera_index()
     backend = _cv2_backend()

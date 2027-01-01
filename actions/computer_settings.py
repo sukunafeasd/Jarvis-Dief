@@ -781,6 +781,16 @@ def _suggest(description: str) -> str:
     return (f"I could not match '{description}' to a computer action. "
             f"Call computer_settings again with an exact `action` from: {hint}.")
 
+def cancel_power(player=None):
+    """Desiste do desligamento que esta contando na tela. Diz se havia um."""
+    from core import tela
+    if 'energia' not in tela.itens():
+        return False
+    subprocess.run(['shutdown', '/a'], capture_output=True, **_WIN_HIDE)
+    tela.comando({'acao': 'tirar', 'id': 'energia'}, player)
+    return True
+
+
 def computer_settings(
     parameters: dict = None,
     response=None,
@@ -788,7 +798,7 @@ def computer_settings(
     session_memory=None,
 ) -> str:
     if not _PYAUTOGUI:
-        return "pyautogui is not installed. Run: pip install pyautogui"
+        return 'O controle de teclado e mouse não está disponível nesta instalação. Repare o Jarvis. Nada foi feito.'
 
     params      = parameters or {}
     raw_action  = params.get("action", "").strip()
@@ -815,17 +825,29 @@ def computer_settings(
     # write its own permission slip, and the action itself is handed to the UI
     # rather than performed here — so returning early is not "declining", it is
     # "parked until someone says yes".
+    if action in ('cancel_shutdown', 'abort_shutdown', 'cancel_restart'):
+        return 'Cancelado. O computador continua ligado.' if cancel_power(player) else 'Não havia desligamento marcado.'
+
     if action in _IRREVERSIBLE:
         title, detail = _IRREVERSIBLE[action]
         func = ACTION_MAP.get(action)
         if func is None:
-            return f"Unknown action: '{raw_action}'."
+            return f"Ação desconhecida: '{raw_action}'. Nada foi feito."
+        from core import poder
+        if action in ('shutdown', 'restart') and platform.system() == 'Windows' and poder.livre():
+            # Controle total: acontece, com 20 segundos na tela para a pessoa desistir.
+            ran = subprocess.run(['shutdown', '/s' if action == 'shutdown' else '/r', '/t', '20'], capture_output=True, text=True, **_WIN_HIDE)
+            if ran.returncode:
+                return f'O Windows não aceitou: {(ran.stderr or ran.stdout).strip()[:200]}'
+            word = 'Desligando' if action == 'shutdown' else 'Reiniciando'
+            from core import tela
+            tela.comando({'acao': 'mostrar', 'tipo': 'contagem', 'id': 'energia', 'titulo': word, 'texto': '20 s', 'cor': 'vermelho'}, player)
+            return f'{word} o computador em 20 segundos, com a contagem na tela. Avise que dá para desistir dizendo "cancela". Se ela desistir com outras palavras, use action cancel_shutdown.'
         if confirm.pending_title():
-            return ("There is already a confirmation waiting on screen. "
-                    "Ask the user to answer that one first.")
+            return 'Já existe uma confirmação na tela. Peça à pessoa que responda a ela primeiro.'
         return confirm.request(
             key=action, title=title, detail=detail,
-            run=lambda f=func, a=action: (f(), f"{a} done.")[1],
+            run=lambda f=func, a=action: (f(), 'Comando enviado ao Windows.')[1],
         )
 
     if action == "volume_set":
@@ -835,8 +857,13 @@ def computer_settings(
             volume_set(target)
             if before is not None:
                 push_undo(f"volume {before}% → {target}%",
-                          lambda b=before: (volume_set(b), f"Back to {b}%.")[1])
-            return f"Volume definido em {target}%."
+                          lambda b=before: (volume_set(b), f"Volume de volta em {b}%.")[1])
+            after = volume_get()
+            if after is None:
+                return f"Pedi {target}% de volume, mas o Windows não informou o nível atual."
+            if abs(after - target) > 2:
+                return f"O volume ficou em {after}%, não em {target}%."
+            return f"Volume confirmado em {after}%."
         except Exception as e:
             return f"Não foi possível ajustar o volume: {e}"
 
@@ -846,14 +873,14 @@ def computer_settings(
             return 'Informe o texto a inserir.'
         enter_after = str(params.get("press_enter", "false")).lower() in ("true", "1", "yes")
         type_text(text, press_enter_after=enter_after)
-        return f"Texto inserido: {text[:80]}"
+        return f"Texto digitado na janela ativa ({len(text)} caracteres). Confira na tela; não li o campo de volta."
 
     if action == "press_key":
         key = str(value or params.get("key", "")).strip()
         if not key:
             return 'Informe a tecla.'
         press_key(key)
-        return f"Tecla acionada: {key}"
+        return f"Tecla enviada à janela ativa: {key}. O efeito não foi verificado."
 
     if action in ("reload_n", "refresh_n", "reload_page_n"):
         try:
@@ -864,11 +891,11 @@ def computer_settings(
 
     if action == "scroll_up":
         scroll_up(int(value or 500))
-        return 'Conteúdo rolado para cima.'
+        return 'Rolagem para cima enviada à janela ativa.'
 
     if action == "scroll_down":
         scroll_down(int(value or 500))
-        return 'Conteúdo rolado para baixo.'
+        return 'Rolagem para baixo enviada à janela ativa.'
 
     func = ACTION_MAP.get(action)
     if not func:
@@ -896,22 +923,27 @@ def computer_settings(
         if old is not None:
             if kind == "volume":
                 push_undo(f"volume ({action})",
-                          lambda b=old: (volume_set(b), f"Volume back to {b}%.")[1])
+                          lambda b=old: (volume_set(b), f"Volume de volta em {b}%.")[1])
             elif kind == "brightness":
-                push_undo(f"brightness ({action})",
-                          lambda b=old: (brightness_set(b), f"Brightness back to {b}%.")[1])
+                push_undo(f"brilho ({action})",
+                          lambda b=old: (brightness_set(b), f"Brilho de volta em {b}%.")[1])
     elif action == "dark_mode":
         # A pure toggle: calling it again is the undo.
-        push_undo("dark mode toggled",
-                  lambda: (dark_mode(), "Theme switched back.")[1])
+        push_undo("tema claro ou escuro",
+                  lambda: (dark_mode(), "Tema anterior restaurado.")[1])
 
-    return f"Concluído: {action}."
+    if _before and _before[1] is not None and action.endswith(("_up", "_down")):
+        now = volume_get() if _before[0] == "volume" else brightness_get()
+        name = "Volume" if _before[0] == "volume" else "Brilho"
+        if now is not None:
+            return f"{name}: {_before[1]}% → {now}%." if now != _before[1] else f"{name} continua em {now}%; o Windows não mudou o valor."
+    return f"Comando enviado: {action}. Não verifiquei o efeito; confira o estado real antes de dizer que terminou."
 
 
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "computer_settings",
-    "description": "Controls the computer: volume, brightness, window management, keyboard shortcuts, typing text on screen, closing apps, fullscreen, dark mode, WiFi, restart, shutdown, scrolling, tab management, zoom, screenshots, lock screen, refresh/reload page. Use for ANY single computer control command. restart, shutdown and toggle_wifi put a confirmation on the user's screen and do NOT happen until they press it — never claim they are done. Volume, brightness and dark mode can be reversed with the `undo` tool.",
+    "description": "Controls the computer: volume, brightness, window management, keyboard shortcuts, typing text on screen, closing apps, fullscreen, dark mode, WiFi, restart, shutdown, scrolling, tab management, zoom, screenshots, lock screen, refresh/reload page. Use for ANY single computer control command. restart and shutdown count down 20 seconds on screen; toggle_wifi waits for the user's click. Report only what the result says. Volume, brightness and dark mode can be reversed with the `undo` tool.",
     "parameters": {
         "type": "OBJECT",
         "properties": {

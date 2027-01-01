@@ -85,19 +85,17 @@ class ConnectionsTests(unittest.TestCase):
             row.action.click();check.assert_called_once();connect.assert_not_called()
         self.finish('gmail','error');self.assertEqual(row.action.text(),'Testar novamente')
 
-    def test_categories_keep_accounts_native_and_skills_separate(self):
-        self.assertEqual([self.page.categories.tabText(i) for i in range(3)],['Contas','Plugins nativos','Skills'])
+    def test_categories_keep_accounts_and_native_separate(self):
+        self.assertEqual([self.page.categories.tabText(i) for i in range(self.page.categories.count())],['Ligações avançadas','Plugins nativos'])
         self.assertIs(self.page.rows['gmail'].parentWidget(),self.page.body)
         self.assertIs(self.page.rows['plugin:sample_plugin'].parentWidget(),self.page.native_body)
-        self.assertGreaterEqual(len(self.page.skill_rows),27)
-        self.assertTrue(all(row.status.text()=='Ativa' for row in self.page.skill_rows.values()))
-        for index in range(3):
+        for index in range(2):
             self.page.categories.setCurrentIndex(index)
             self.assertEqual(self.page.pages.currentIndex(),index)
 
     def test_connection_editor_can_reopen_and_save_without_disappearing(self):
         self.window.get_plugin_settings=lambda:[{'namespace':'sample_plugin','title':'Teste','fields':[{'key':'key','type':'secret','label':'Chave'}]}]
-        self.hub.show();self.hub.open_page('connections')
+        self.hub.show();self.hub.open_page('plugins')
         with patch('memory.config_manager.save_plugin_config') as save:
             for value in ('first-synthetic','second-synthetic'):
                 self.hub.open_plugin_settings('sample_plugin');self.app.processEvents()
@@ -207,7 +205,7 @@ class ConnectionsTests(unittest.TestCase):
 
     def test_mocked_responsive_rows_and_editor(self):
         import ui
-        self.hub.show();self.hub.open_page('connections');self.page.gmail_editor.show()
+        self.hub.show();self.hub.open_page('plugins');self.page.gmail_editor.show()
         for width,height in ((800,600),(1366,768),(1920,1080)):
             self.hub.resize(width,height);self.app.processEvents();self.app.processEvents()
             for row in self.page.rows.values():

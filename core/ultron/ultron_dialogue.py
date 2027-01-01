@@ -18,6 +18,19 @@ def intent(text):
     return clean
 
 
+PHRASES=frozenset({'status','diagnóstico','diagnostico','o que encontrou','verifique o computador','analise o computador','atualize o diagnóstico','atualize o diagnostico',
+    'ativar monitoramento','monitorar','monitorar o pc','desativar monitoramento','parar monitoramento','mostrar cofre','consultar cofre','listar backups','meus backups','cofre',
+    'varredura completa','varredura rápida','varredura rapida','atualizar proteção','atualizar protecao','verificar integridade profunda','verifique a integridade',
+    'reparar windows','repare o windows','limpar temporários','limpar temporarios','limpeza segura','segurança máxima','seguranca maxima','simular falha'})
+ANSWERS=frozenset({'sim','sim senhor','sim, senhor','confirmo','pode fazer','pode executar','não','nao','cancelar','cancela'})
+
+
+def recognized(text,pending=False):
+    """Pedido que este servico atende literalmente, sem interpretacao de IA."""
+    clean=intent(text)
+    return clean in PHRASES or pending and clean in ANSWERS or clean.startswith(('crie um backup da pasta ','criar backup da pasta ','backup da pasta '))
+
+
 def discard(service,identifier):
     with service.ACTION_LOCK:service.PENDING.pop(identifier,None)
 

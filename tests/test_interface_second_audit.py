@@ -89,6 +89,7 @@ class SecondAuditTests(unittest.TestCase):
             self.window._opening_veil.hide()
         self.window._space_view=Mock(failed=False,_ready=True)
         self.window.hud._spatial_core=Mock(failed=False,_ready=False)
+        self.window._environment.started=False
         self.window._start_environment()
         self.assertFalse(self.window._environment.started)
         self.window.hud._spatial_core._ready=True

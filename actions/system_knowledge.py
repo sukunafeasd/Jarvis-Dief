@@ -7,7 +7,13 @@ from core.system_knowledge import system_catalog,component_outline,execution_gui
 def system_knowledge(parameters,player=None,available_tools=None,session_memory=None,**kwargs):
     try:
         action=parameters.get('action','catalog')
-        if action=='catalog':result=system_catalog(available_tools)
+        if action=='agora':
+            now=datetime.now().astimezone();days=('segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado','domingo')
+            return json.dumps({'ok':True,'hora':now.strftime('%H:%M'),'data':now.strftime('%d/%m/%Y'),'dia':days[now.weekday()],'fuso':now.strftime('%z'),'clock_source':'system_local'},ensure_ascii=False)
+        if action=='sobre':
+            from core.sobre_mim import facts
+            result=facts()
+        elif action=='catalog':result=system_catalog(available_tools)
         elif action=='guide':result=execution_guide(parameters.get('target') or (session_memory.user_text if session_memory else ''),session_memory,available_tools)
         elif action=='component':
             result=component_outline(parameters.get('target',''),parameters.get('offset',0),parameters.get('limit',30))
@@ -28,6 +34,6 @@ def system_knowledge(parameters,player=None,available_tools=None,session_memory=
         return json.dumps({'ok':False,'error':str(error)},ensure_ascii=False)
 
 
-TOOL={'name':'system_knowledge','description':'Consulte SEU próprio sistema: catalog descreve páginas e domínios; component lista funções reais de módulo aprovado com paginação; tool fornece schema da ferramenta disponível; runtime inspeciona cena/contexto; guide sugere sequência observar/agir/verificar para o pedido humano atual. Não lê chaves, não executa código e não confunde ferramenta com conexão autorizada.',
-    'parameters':{'type':'OBJECT','properties':{'action':{'type':'STRING','enum':['catalog','component','tool','runtime','guide']},
+TOOL={'name':'system_knowledge','description':'Consulte SEU próprio sistema: agora devolve hora e data certas; sobre devolve seus fatos atuais (versão, tema, voz, vídeo, contas ligadas); catalog descreve páginas e domínios; component lista funções reais de módulo aprovado com paginação; tool fornece schema da ferramenta disponível; runtime inspeciona cena/contexto; guide sugere sequência observar/agir/verificar para o pedido humano atual. Não lê chaves, não executa código e não confunde ferramenta com conexão autorizada.',
+    'parameters':{'type':'OBJECT','properties':{'action':{'type':'STRING','enum':['agora','sobre','catalog','component','tool','runtime','guide']},
         'target':{'type':'STRING'},'offset':{'type':'INTEGER'},'limit':{'type':'INTEGER'}},'required':['action']},'handler':system_knowledge}

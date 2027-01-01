@@ -37,7 +37,7 @@ export class NeuralForm {
   update(payload){if(payload?.pending)this.focus=-1;this.lifecycle.update(payload);this.labels.forEach((label,i)=>{
     const item=this.lifecycle.items[i];if(!item){label.hidden=true;return;}
     label.children[0].textContent=item.title;label.children[1].textContent=item.detail.slice(0,180);
-    label.children[2].textContent=[item.source,item.at,item.role==='assistant'?'Resposta anterior, nao comprovacao':''].filter(Boolean).join(' / ');
+    label.children[2].textContent=[item.source,item.at,item.role==='assistant'?'Resposta anterior, não comprovação':''].filter(Boolean).join(' / ');
     label.title=item.detail;label.setAttribute('aria-label',item.title+': '+item.detail);
   });}
   restore(){for(const [material,opacity,visibility] of this.saved){material.opacity=opacity;if(visibility!==undefined)material.uniforms.visibility.value=visibility;}this.saved.length=0;}
@@ -54,7 +54,7 @@ export class NeuralForm {
       document.body.style.setProperty('--neural-accent','#'+this.uniforms.uAccent.value.getHexString());
       document.body.dataset.neuralColor=color;
     }
-    this.status.textContent=this.lifecycle.awaitingTopic?'Aguardando o assunto da consulta':this.lifecycle.outcome==='empty'?'Nenhuma lembranca relevante encontrada':this.lifecycle.outcome==='unavailable'?'Nao foi possivel consultar as lembrancas':'';
+    this.status.textContent=this.lifecycle.awaitingTopic?'Aguardando o assunto da consulta':this.lifecycle.outcome==='empty'?'Nenhuma lembrança relevante encontrada':this.lifecycle.outcome==='unavailable'?'Não foi possível consultar as lembranças':'';
     this.status.hidden=!(this.lifecycle.awaitingTopic||this.lifecycle.outcome)||p<.6;
     document.body.dataset.neuralProgress=p.toFixed(3);document.body.dataset.neuralMemories=String(this.lifecycle.items.length);
     if(!this.lifecycle.active){

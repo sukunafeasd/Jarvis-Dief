@@ -286,7 +286,10 @@ class ForgeRuntime:
                         **self.status()}
             except (OSError, RuntimeError, ValueError, asyncio.TimeoutError) as error:
                 # A login failure may echo the submitted credential. Do not publish raw auth errors.
-                detail = 'Connection/authentication failed: ' + type(error).__name__
+                detail = {'PermissionError': 'O Windows não permitiu iniciar o Codex nesta conta.',
+                          'FileNotFoundError': 'O Codex não foi encontrado neste computador. Repare a instalação do Jarvis.',
+                          'TimeoutError': 'O Codex não respondeu a tempo. Confira a internet e tente de novo.'}.get(
+                              type(error).__name__, 'Não consegui conectar o Codex.') + ' (' + type(error).__name__ + ')'
                 self._update(connection='error', error=detail)
                 return {'accepted': False, **self.status()}
 

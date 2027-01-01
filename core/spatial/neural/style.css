@@ -12,3 +12,5 @@
 .neural-status[hidden]{display:none}
 @media(max-width:600px){.neural-fragment{font-size:10px;max-height:115px}.neural-fragment strong{font-size:11px}.neural-fragment q{font-size:10px}.neural-fragment small{font-size:8px}}
 @media(prefers-reduced-motion:reduce){.neural-fragment{transition:none}}
+/* Leitura a distancia: placa discreta e texto no tamanho do painel. */
+@media(min-width:601px){.neural-fragment{background:linear-gradient(120deg,rgba(3,17,29,.82),rgba(3,17,29,.5));border-radius:9px;padding:9px 13px 9px 20px;max-height:170px}.neural-fragment::before{left:8px;top:15px}.neural-fragment strong{font-size:14px}.neural-fragment q{font-size:14px;color:#e4f2fa}.neural-fragment small{font-size:11px;color:#a3c1d2}}

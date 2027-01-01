@@ -36,6 +36,9 @@ DEFAULT_VALUE = ""
 
 _cache: dict[str, list[str]] | None = None
 _cache_lock = threading.Lock()
+# PortAudio nao aceita abrir e fechar aparelhos de varias linhas ao mesmo tempo.
+# Sem esta trava, a sondagem da lista podia derrubar o microfone que acabava de abrir.
+LOCK = threading.RLock()
 
 # Which host API each direction settled on, so resolve() opens the same endpoint
 # the picker listed. Filled in by _query().
@@ -319,12 +322,60 @@ def _query() -> dict[str, list[str]]:
     return out
 
 
+PREFETCH_DELAY = 8.0
+
+
+def rescan() -> None:
+    """Esquece a lista guardada; a proxima consulta le os aparelhos de novo."""
+    global _cache
+    with _cache_lock:
+        _cache = None
+
+
+def system_inputs() -> int:
+    """Quantos microfones o Windows ve agora, sem passar pelo PortAudio."""
+    try:
+        import ctypes
+        return int(ctypes.windll.winmm.waveInGetNumDevs())
+    except (AttributeError, OSError):
+        return -1
+
+
+_restart_backend = False
+
+
+def ask_backend_restart() -> None:
+    """O PortAudio so enxerga aparelhos novos quando reinicia; pede isso para a proxima conexao."""
+    global _restart_backend
+    _restart_backend = True
+
+
+def refresh_backend() -> bool:
+    """Reinicia o PortAudio se foi pedido. Chame apenas sem nenhum som aberto."""
+    global _restart_backend
+    if not _restart_backend:
+        return False
+    _restart_backend = False
+    try:
+        import sounddevice as sd
+        with LOCK:
+            sd._terminate(); sd._initialize()
+        _probe_results.clear(); rescan()
+        return True
+    except Exception as error:
+        print(f"[Audio] backend restart failed: {type(error).__name__}")
+        return False
+
+
 def prefetch() -> None:
     """Warm the cache on a background thread. Called once at startup so the
     settings drawer never pays for enumeration on the Qt thread."""
     def _work():
         global _cache
-        result = _query()
+        # A conversa abre primeiro; a lista completa espera os aparelhos em uso.
+        time.sleep(PREFETCH_DELAY)
+        with LOCK:
+            result = _query()
         with _cache_lock:
             _cache = result
         print(f"[Audio] {len(result['input'])} input / "
@@ -339,7 +390,8 @@ def list_devices(kind: str, refresh: bool = False) -> list[str]:
     with _cache_lock:
         cached = None if refresh else _cache
     if cached is None:
-        cached = _query()
+        with LOCK:
+            cached = _query()
         with _cache_lock:
             _cache = cached
     return list(cached.get(kind, []))

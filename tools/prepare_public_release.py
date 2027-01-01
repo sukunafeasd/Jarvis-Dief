@@ -7,10 +7,13 @@ import shutil
 from pathlib import Path
 
 DIRECTORIES=('actions','core','dashboard','docs','plugins','tests','tools','.github','resources')
-ROOT_FILES=('.gitignore','.gitattributes','LICENSE','NOTICE.md','VERSION.json','CHANGELOG.md','README.md','main.py','ui.py','setup.py','requirements.txt','requirements-win.lock','requirements-extensions.txt','desktop_launcher.py','launch.py','INICIAR-JARVIS.cmd','LEIA-ME.md')
+ROOT_FILES=('.gitignore','.gitattributes','LICENSE','NOTICE.md','VERSION.json','CHANGELOG.md','README.md','main.py','ui.py','setup.py','requirements.txt','requirements-win.lock','requirements-win.json','requirements-essencial.txt','requirements-extensions.txt','desktop_launcher.py','launch.py','INICIAR-JARVIS.cmd','LEIA-ME.md')
 CONFIG_FILES=('__init__.py','defaults.json','dief-jarvis.ico','dief-jarvis.png','jarvis.ico')
 VALIDATION_FILES=('essential-plugins-guide.md','settings-connections-pass.md')
-EXTENSIONS={'.py','.mjs','.js','.cjs','.html','.css','.json','.md','.txt','.obj','.png','.ico','.svg','.jpg','.jpeg','.webp','.woff2','.cmd','.yml','.yaml','.ps1'}
+EXTENSIONS={'.py','.mjs','.js','.cjs','.html','.css','.json','.md','.txt','.obj','.png','.ico','.svg','.jpg','.jpeg','.webp','.woff2','.ttf','.pack','.dm3d','.whl','.cmd','.yml','.yaml','.ps1'}
+
+# Arquivos binarios: sem auditoria de texto e sem troca de fim de linha.
+BINARY=('.png','.ico','.jpg','.jpeg','.webp','.woff2','.ttf','.pack','.dm3d','.whl')
 
 
 def candidates(source):
@@ -45,6 +48,8 @@ def audit(source,files,private=(),allow_document_paths=False):
     findings=[]
     required_scene=('core/spatial/index.html','core/spatial/space.html',
         'core/spatial/viewer.mjs','core/spatial/space.mjs',
+        'core/spatial/palco.html','core/spatial/palco/ponte.mjs','core/spatial/palco/dados.mjs','core/spatial/palco/temas.json',
+        'resources/entrada/nucleo.pack','resources/entrada/fundo.jpg','resources/temas/fontes/ChakraPetch.ttf',
         'core/spatial/vendor/package/build/three.module.js',
         'core/spatial/vendor/package/build/three.core.js')
     present={path.as_posix() for path in files}
@@ -52,7 +57,7 @@ def audit(source,files,private=(),allow_document_paths=False):
         if name not in present:findings.append((name,'recurso 3D obrigatorio ausente'))
     for relative in files:
         name=relative.as_posix();path=source/relative
-        if path.suffix.lower() in ('.png','.ico','.jpg','.jpeg','.webp','.woff2'):continue
+        if path.suffix.lower() in BINARY:continue
         data=path.read_bytes();text=data.decode('utf-8',errors='replace')
         if any(secret in text for secret in private):findings.append((name,'credencial ou conta local encontrada'))
         if re.search(r'AIza[0-9A-Za-z_-]{30,}|GOCSPX-[0-9A-Za-z_-]{20,}|sk-(?:proj-)?[0-9A-Za-z_-]{35,}',text):findings.append((name,'possível chave de acesso'))
@@ -75,7 +80,7 @@ def export(source,destination):
             text=re.sub(r'C:[/\\]Users[/\\][A-Za-z0-9._-]+[/\\]',lambda m:'%USERPROFILE%/',text,flags=re.I)
             target.write_text(text,encoding='utf-8')
         data=target.read_bytes()
-        if target.suffix not in ('.png','.ico'):data=data.replace(b'\r\n',b'\n')
+        if target.suffix.lower() not in BINARY:data=data.replace(b'\r\n',b'\n')
         manifest[relative.as_posix()]=hashlib.sha256(data).hexdigest()
     (destination/'PUBLIC-RELEASE.json').write_text(json.dumps({'schema':1,'text_newlines':'LF','files':manifest},indent=2),encoding='utf-8')
     audit(destination,files,private_literals(source))

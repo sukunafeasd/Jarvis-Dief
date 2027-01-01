@@ -32,6 +32,35 @@ class ForgePage(QWebEnginePage):
         return url.scheme() in ('about','data','blob') or url.scheme()=='http' and url.host()=='127.0.0.1'
 
 
+class PreviewPage(QWebEnginePage):
+    """So a revisao publicada no servidor local; links externos nao navegam."""
+    port=None
+    def acceptNavigationRequest(self,url,kind,main_frame):
+        if url.scheme()=='about':return True
+        return url.scheme()=='http' and url.host()=='127.0.0.1' and url.port()==self.port
+
+
+class ForgePreview(QWebEngineView):
+    """Previa em perfil isolado, fora da pagina da Forja.
+
+    Um iframe http dentro de uma pagina file:// e bloqueado pelo Chromium, e a
+    opcao que o liberava impedia os modulos da propria Forja de carregar.
+    """
+    def __init__(self,parent):
+        super().__init__(parent)
+        self.profile=QWebEngineProfile(self);self.interceptor=ForgeRequests(self.profile);self.profile.setUrlRequestInterceptor(self.interceptor)
+        self._page=PreviewPage(self.profile,self);self.setPage(self._page);self._page.setBackgroundColor(QColor('#02060c'))
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu);self.address='';self.hide()
+        self._page.renderProcessTerminated.connect(lambda *_:self.show_address(''))
+
+    def show_address(self,address):
+        if address==self.address:return
+        self.address=address;url=QUrl(address)
+        port=url.port() if url.scheme()=='http' and url.host()=='127.0.0.1' else None
+        self._page.port=self.interceptor.preview_port=port
+        self.load(url if port else QUrl('about:blank'))
+
+
 class ForgeController(QObject):
     snapshot_ready=pyqtSignal(object)
     validation_ready=pyqtSignal(object)
@@ -41,7 +70,7 @@ class ForgeController(QObject):
         self.window=window;self.phase='normal';self.generation=0;self.view=None
         self._request=None;self._saved=[];self._polling=False;self._snapshot={};self._signature=''
         self._deadline=0.;self._transition_started=False;self._entrance_started=False
-        self._command_serial=-1
+        self._command_serial=-1;self.preview=None
         self.timer=QTimer(self);self.timer.setInterval(80);self.timer.timeout.connect(self._tick)
         self.poll_timer=QTimer(self);self.poll_timer.setInterval(1000);self.poll_timer.timeout.connect(self._poll)
         self.snapshot_ready.connect(self._update)
@@ -53,6 +82,10 @@ class ForgeController(QObject):
 
     @property
     def active(self):return self.phase!='normal'
+
+    def _alive_stage(self):
+        """Com o palco, o holograma segue trabalhando atras da oficina."""
+        return getattr(self.window,'_stage',None)
 
     def eventFilter(self,watched,event):
         if event.type()==QEvent.Type.Resize and self.active:self.layout()
@@ -69,8 +102,7 @@ class ForgeController(QObject):
         self.interceptor=ForgeRequests(self.profile);self.profile.setUrlRequestInterceptor(self.interceptor)
         self.view=QWebEngineView(self.window._scene_stage)
         self.view.setPage(ForgePage(self.profile,self.view))
-        self.view.page().setBackgroundColor(QColor('#000000'))
-        self.view.settings().setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls,True)
+        self.view.page().setBackgroundColor(QColor('transparent' if self._alive_stage() else '#000000'))
         self.view.page().urlChanged.connect(self._navigation)
         self.view.page().renderProcessTerminated.connect(self._renderer_failed)
         self.view.loadFinished.connect(self._loaded)
@@ -78,6 +110,7 @@ class ForgeController(QObject):
         self.view.hide()
 
     def _loaded(self,ok):
+        if ok and hasattr(self.window,'_dress'):self.window._dress(self.view,'forja.html')
         if not ok:
             self._view_failed=True
             if self.active:self._fail('Nao consegui carregar a interface da Forja.')
@@ -107,6 +140,9 @@ class ForgeController(QObject):
         if action=='enter':
             if self.active:
                 self._finish(packet,{'ok':self.phase=='ready','phase':self.phase});return
+            from core.graphics_mode import light
+            if light():
+                self._finish(packet,{'ok':False,'error':'A Forja precisa da cena completa para mostrar a prévia. Desligue o modo gráfico leve em Configurações > Sistema e reabra o Jarvis.'});return
             if not self.window._ready:
                 self._finish(packet,{'ok':False,'error':'Configure a IA principal antes de entrar na Forja.'});return
             self.window._cancel_neural_memory()
@@ -126,7 +162,7 @@ class ForgeController(QObject):
             if not self.active:self._finish(packet,{'ok':True,'phase':'normal'});return
             if self._request:self._finish(self._request,{'ok':False,'cancelled':True})
             self.generation+=1;self._request=packet;self.phase='exiting';self._deadline=time.monotonic()+12
-            self._exit_started=False;self._return_started=False;self.timer.start();return
+            self._exit_started=False;self._return_started=False;self.timer.start();self._place_preview();return
         if action=='snapshot':self._update(packet.get('snapshot',{}));self._finish(packet,{'ok':True});return
         self._finish(packet,{'ok':False,'error':'Comando de cena desconhecido.'})
 
@@ -150,12 +186,23 @@ class ForgeController(QObject):
 
     def layout(self):
         if not self.active:return
-        if self.view:self.view.setGeometry(self.window._scene_stage.rect())
+        if self.view:self.view.setGeometry(self.window._scene_stage.rect().adjusted(0,0,0,-self.window._dock_reserved()))
         core=getattr(self.window.hud,'_spatial_core',None)
         if self._core_host and core:core.setGeometry(self.window._scene_stage.rect())
         if self.phase in ('preparing','travelling','blackout','returning'):
             self.window._center_split.setGeometry(self.window._scene_stage.rect())
         if self.view and self.phase in ('blackout','emerging','ready','exiting'):self.view.raise_()
+        self._place_preview()
+
+    def _place_preview(self):
+        preview=self.preview
+        if not preview:return
+        visible=self.phase=='ready' and bool(preview.address)
+        if visible:
+            area=self.view.geometry();side=max(260,min(360,round(area.width()*.25)))+60
+            preview.setGeometry(area.x()+side,area.y()+18,max(200,area.width()-side-20),max(160,area.height()-36))
+        if visible!=preview.isVisible():preview.setVisible(visible)
+        if visible:self.view.show();self.view.raise_();preview.raise_()
 
     def _take_core(self):
         core=getattr(self.window.hud,'_spatial_core',None)
@@ -232,12 +279,13 @@ class ForgeController(QObject):
         core=getattr(self.window.hud,'_spatial_core',None)
         if core:core.hide()
         space=getattr(self.window,'_space_view',None)
-        if space:space.sync({'visible':False})
+        if self._alive_stage():self.window._stage_run('palco.workshop(true)')
+        elif space:space.sync({'visible':False})
 
     def _ready(self,phase,token):
         if token!=self.generation or self.phase!='emerging' or phase!='ready':return
         self.phase='ready';self.timer.stop();self.poll_timer.start();self._poll()
-        self.view.setFocus()
+        self.window._dock.input.setFocus()
         self._finish(self._request,{'ok':True,'phase':'ready'});self._request=None
 
     def _return(self,phase,token):
@@ -305,6 +353,10 @@ class ForgeController(QObject):
             threading.Thread(target=validate,name='ForgePreviewValidation',daemon=True).start()
         from core.forge_status import project_snapshot
         projected=project_snapshot(snapshot)
+        address=str(projected.pop('preview_url') or '');projected['has_preview']=bool(address)
+        shown=getattr(self,'preview',None)
+        if address and shown is None:shown=self.preview=ForgePreview(self.window._scene_stage)
+        if shown:shown.show_address(address);self._place_preview()
         signature=json.dumps(projected,sort_keys=True,ensure_ascii=False,default=str)
         if self.phase=='ready' and self.view and signature!=self._signature:
             self._signature=signature
@@ -327,7 +379,7 @@ class ForgeController(QObject):
 
     def _restore(self):
         self.generation+=1;self.phase='normal';self.timer.stop();self.poll_timer.stop()
-        self._polling=False;self._validating=None
+        self._polling=False;self._validating=None;self._place_preview()
         if self.view:
             self.view.page().runJavaScript('window.updateForge && window.updateForge({visible:false})');self.view.hide()
         self.window.hud.hud_style=getattr(self,'_old_style',self.window.hud.hud_style)

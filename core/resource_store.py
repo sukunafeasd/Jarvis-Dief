@@ -7,7 +7,8 @@ from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DATABASE = ROOT / 'memory/resources.sqlite3'
+from core.local_data import data_file
+DATABASE = data_file('memory/resources.sqlite3')
 KINDS = {'contact', 'note', 'project', 'meeting', 'watch', 'knowledge'}
 
 

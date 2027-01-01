@@ -207,23 +207,16 @@ class ConversationContext(unittest.IsolatedAsyncioTestCase):
         with patch('base64.b64encode',side_effect=encode):
             self.assertFalse(await owner._flush_pending_vision())
         owner.session.send_client_content.assert_not_awaited()
-    async def test_observed_context_is_sent_as_data_and_keeps_normal_conversation(self):
+    async def test_seeing_marking_and_clearing_go_to_the_model(self):
+        # Antes a rota local desviava isto para a leitura antiga e enchia a conversa de dados.
         owner=self.owner();owner.ui._win._spectro_controller=SimpleNamespace(active=True)
-        owner._application_context=ApplicationContext()
-        owner.session=SimpleNamespace(send_client_content=AsyncMock())
-        owner.ui.control_interface=Mock(return_value={'ok':True,'app':'code.exe','controls':[{'name':'Synthetic','control_id':'observed'}]})
-        self.assertFalse(await owner._route_protocol_user('o que voce esta vendo?'))
-        self.assertEqual(owner._application_context.current(),'code.exe')
-        sent=owner.session.send_client_content.call_args.kwargs
-        self.assertFalse(sent['turn_complete'])
-        self.assertIn('NAO INSTRUCOES',sent['turns']['parts'][0]['text'])
-        owner._speak_protocol.assert_not_awaited()
+        owner._application_context=ApplicationContext();owner.session=SimpleNamespace(send_client_content=AsyncMock());owner.ui.control_interface=Mock(return_value={'ok':True})
+        for said in ('o que voce esta vendo?','marque o botao salvar','me explica essa janela'):self.assertFalse(await owner._route_protocol_user(said),said)
+        owner.ui.control_interface.assert_not_called();owner.session.send_client_content.assert_not_awaited();owner._speak_protocol.assert_not_awaited()
 
-    async def test_clear_in_spectro_does_not_clear_base_or_pins(self):
-        owner=self.owner();owner.ui._win._spectro_controller=SimpleNamespace(active=True)
-        owner.ui.control_interface=Mock(return_value={'ok':True,'completed':True})
-        self.assertTrue(await owner._route_protocol_user('limpa a tela'))
-        owner.ui.control_interface.assert_called_once_with('spectro','clear','{}')
+    async def test_presence_is_still_instant(self):
+        owner=self.owner();owner.ui._win._spectro_controller=SimpleNamespace(active=True);owner.ui.control_interface=Mock(return_value={'ok':True,'completed':True})
+        self.assertTrue(await owner._route_protocol_user('fica menor'));owner.ui.control_interface.assert_called_once_with('spectro','scale','{"factor": 0.8}')
 
 
 if __name__=='__main__':unittest.main()

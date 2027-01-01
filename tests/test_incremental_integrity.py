@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from core.dependency_integrity import broken_distributions
-from desktop_launcher import bounded_release
+from core.entry_controller import bounded
 
 
 class IncrementalIntegrityTests(unittest.TestCase):
@@ -76,10 +76,10 @@ class IncrementalIntegrityTests(unittest.TestCase):
     def test_network_timeout_and_cancellation_are_bounded(self):
         gate=threading.Event()
         try:
-            with self.assertRaises(TimeoutError):bounded_release(lambda:gate.wait(2),threading.Event(),timeout=.03)
+            with self.assertRaises(TimeoutError):bounded(lambda:gate.wait(2),threading.Event(),timeout=.03)
             stop=threading.Event();stop.set()
-            with self.assertRaises(InterruptedError):bounded_release(lambda:None,stop)
-            self.assertEqual(bounded_release(lambda:{'version':'test'},threading.Event()),{'version':'test'})
+            with self.assertRaises(InterruptedError):bounded(lambda:None,stop,5)
+            self.assertEqual(bounded(lambda:{"version":"test"},threading.Event(),5),{'version':'test'})
         finally:gate.set()
 
 

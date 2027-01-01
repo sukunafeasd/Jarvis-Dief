@@ -7,7 +7,8 @@ import time
 from datetime import datetime, timezone
 
 INTERVALS = {'system':1, 'organizer':1, 'weather':120, 'news':300, 'search':300,
-             'gmail':60, 'whatsapp':30, 'google_calendar':60}
+             'gmail':60, 'whatsapp':45, 'google_calendar':60, 'agenda':240, 'caixa':90, 'casa':12, 'cotacao':60, 'placar':25, 'peca':45, 'peca_viva':3}
+PROPRIOS=('agenda','caixa','casa','cotacao','placar','peca','peca_viva')   # fontes que so os fixados consultam, em core/fixos.py
 MODULES = {'organizer':('actions.organizer','organizer_action'),
            'weather':('actions.weather_report','weather_action'),
            'gmail':('plugins.gmail_control','run'),
@@ -15,10 +16,12 @@ MODULES = {'organizer':('actions.organizer','organizer_action'),
            'google_calendar':('plugins.google_calendar','run'),
            'search':('actions.web_search','web_search')}
 KINDS = {'system':('system',),'organizer':('tasks','calendar'),'weather':('weather',),'news':('news',),
-         'gmail':('gmail',),'whatsapp':('whatsapp',),'google_calendar':('calendar',),'search':('search','data')}
+         'gmail':('gmail',),'whatsapp':('whatsapp',),'google_calendar':('calendar',),'search':('search','data'),
+         'agenda':('calendar',),'caixa':('gmail',),'casa':('home',),'cotacao':('market',),'placar':('score',),'peca':('peca',),'peca_viva':('peca',)}
 FIELDS = {'organizer':{'domain','action','id','query','date_from','date_to','offset','limit'},
           'weather':{'city','time'}, 'gmail':{'action','query','scope','page_token','limit','include_spam_trash'},
           'whatsapp':{'action','limit'},'search':{'query','mode','items','aspect'},
+          'agenda':set(),'caixa':set(),'casa':set(),'cotacao':{'busca'},'placar':{'busca'},'peca':{'nome'},'peca_viva':{'nome'},
           'google_calendar':{'action','calendar_id','query','date_from','date_to','page_token','limit','include_birthdays'}}
 
 
@@ -64,6 +67,9 @@ def fetch(spec):
     if provider=='system':
         from actions.system_monitor import get_system_status
         return {'kind':'system','title':'SISTEMA',**get_system_status()}
+    if provider in PROPRIOS:
+        from core import fixos
+        return fixos.buscar(provider,params)
     if provider=='news':
         from actions.web_search import fetch_news_package
         model=fetch_news_package(params['query'])['model']
@@ -127,8 +133,9 @@ class LivePins:
                 raise ValueError('Dominio da consulta alterado')
             result={'key':key,'identity':identity,'model':model,'error':None,
                     'updated_at':datetime.now(timezone.utc).isoformat()}
-        except Exception:
-            result={'key':key,'identity':identity,'model':None,'error':'Fonte indisponivel; exibindo a ultima consulta.'}
+        except Exception as error:
+            known=spec['provider'] in PROPRIOS and isinstance(error,ValueError) and str(error)
+            result={'key':key,'identity':identity,'model':None,'error':str(error)[:160] if known else 'Fonte indisponivel; exibindo a ultima consulta.'}
         if not self.closed:
             try:self.emit(result)
             except RuntimeError:pass  # Window may have closed while a query finished.

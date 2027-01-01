@@ -30,7 +30,7 @@ class SpotifyRepairTests(unittest.TestCase):
     def test_settings_authorization_result_replaces_old_warning(self):
         from core.settings_hub import SettingsHub
         from core.connection_states import ConnectionChecks
-        hub=Mock();hub._connection_checks=ConnectionChecks()
+        hub=Mock();hub._connection_checks=ConnectionChecks();hub.__dict__['connections_page']=Mock()
         generation=hub._connection_checks.begin('google_drive')
         hub._connection_checks.finish('google_drive',generation,'auth_required','Old warning')
         with patch('core.resource_policy.external_status',return_value={'connected':True}):

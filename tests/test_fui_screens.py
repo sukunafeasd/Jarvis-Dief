@@ -73,16 +73,6 @@ class FuiScreenTests(unittest.TestCase):
         first=admin.grab().toImage();QTest.qWait(120)
         self.assertEqual(first,admin.grab().toImage());self.assertFalse(admin.timer.isActive())
         self.assertTrue(admin.continue_button.isVisible());admin.close();admin.deleteLater()
-        import tkinter as tk
-        from core.fui_bootstrap import BootstrapSurface
-        root=tk.Tk()
-        try:
-            surface=BootstrapSurface(root,reduced=True)
-            before=surface.canvas.coords(surface.wires[0]);surface.animate(5)
-            self.assertEqual(before,surface.canvas.coords(surface.wires[0]))
-            surface.update_status('Arquivos','Dados de demonstração disponíveis','ok')
-            self.assertEqual(surface.states['Arquivos'],'ok')
-        finally:root.destroy()
 
     def test_initial_setup_controls_and_legacy_surfaces_share_glass(self):
         import ui
@@ -97,31 +87,6 @@ class FuiScreenTests(unittest.TestCase):
         setup._key_input.setText('synthetic-key-not-real');setup._submit();self.assertEqual(len(calls),1)
         setup._key_input.clear();setup.grab().save(str(OUTPUT/'initial-ai.png'))
         setup.close();self.assertNotEqual(setup._light.state(),setup._light.State.Running);setup.deleteLater()
-
-    def test_tk_hud_does_not_require_pillow_or_qt_and_keeps_actual_states(self):
-        import tkinter as tk
-        from core.fui_bootstrap import BootstrapSurface
-        original=builtins.__import__
-        def optional_missing(name,*args,**kwargs):
-            if name.startswith(('PIL','PyQt6')):raise ImportError('test dependency unavailable')
-            return original(name,*args,**kwargs)
-        root=tk.Tk();root.geometry('840x580');root.title('DIEF JARVIS · Teste visual')
-        try:
-            with patch('builtins.__import__',side_effect=optional_missing):surface=BootstrapSurface(root)
-            self.assertIsNone(surface.photo)
-            surface.update_status('Dependências','Pacote de teste indisponível','error')
-            surface.update_status('Gmail','Conta de teste não conectada','pending')
-            self.assertEqual(surface.states['Gmail'],'pending')
-            self.assertEqual(surface.rows['Gmail'].cget('text'),'Conta de teste não conectada')
-            first=surface.canvas.coords(surface.wires[0]);surface.animate(5)
-            self.assertNotEqual(first,surface.canvas.coords(surface.wires[0]))
-            count=len(surface.canvas.find_all())
-            for i in range(10):surface.animate(i)
-            self.assertEqual(count,len(surface.canvas.find_all()))
-            root.update_idletasks()
-            for label in surface.rows.values():
-                self.assertLess(label.winfo_y()+label.winfo_height(),surface.progress_y)
-        finally:root.destroy()
 
 
 class AllSettingsPagesTests(unittest.TestCase):
@@ -155,10 +120,10 @@ class AllSettingsPagesTests(unittest.TestCase):
                 hub.resize(width,height)
                 for key in hub.page_indices:
                     hub.open_page(key);QTest.qWait(80);hub._entrance.stop();hub.reveal=1
-                    self.assertEqual(hub.tabs.count(),6)
+                    self.assertEqual(hub.tabs.count(),10)
                     self.assertTrue(hub.rect().contains(hub.navigation.mapTo(hub,hub.navigation.rect().bottomRight())))
                     hub.grab().save(str(OUTPUT/f'settings-{key}-{width}.png'))
-            hub.open_page('connections');self.app.processEvents()
+            hub.open_page('plugins');self.app.processEvents()
             for row in hub.findChildren(HudGlassFrame):self.assertTrue(row.property('independentTheme'))
             confirm=ui.ConfirmBanner('Ação de demonstração','Texto de teste, sem executar comandos.');confirm.show();QTest.qWait(80)
             confirm.grab().save(str(OUTPUT/'confirmation.png'));confirm.close()

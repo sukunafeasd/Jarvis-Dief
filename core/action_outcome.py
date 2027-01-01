@@ -17,6 +17,13 @@ def dispatch_problem(code, *, started=False, exception=None):
         'missing_result': 'A ferramenta retornou sem um resultado verificavel.',
         'handler_exception': 'A execucao foi interrompida por um erro interno.',
     }
+    if isinstance(exception, ModuleNotFoundError):
+        from core.componentes import message
+        waiting = message()
+        if waiting:
+            # O componente ainda esta chegando: nada foi executado.
+            return json.dumps({'ok': False, 'error_code': 'component_preparing', 'error': waiting, 'execution_started': False,
+                               'uncertain': False, 'recovery': 'Diga isso a pessoa e tente de novo quando ela pedir.'}, ensure_ascii=False)
     result = {'ok': False, 'error_code': code, 'error': messages[code],
               'execution_started': started, 'uncertain': started,
               'recovery': ('Consulte o estado do destino antes de repetir; pode haver efeitos parciais.'

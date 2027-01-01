@@ -1,6 +1,11 @@
 """Factual, concise status shared by the panel and voice, not raw agent logs."""
 
 def summary(state):
+    from core.accentuation import accent
+    return {key:accent(value) if key in ('title','detail') else value for key,value in _summary(state).items()}
+
+
+def _summary(state):
     phase=state.get('phase','idle')
     validation=state.get('preview_validation','none')
     if state.get('command_pending'):
@@ -32,7 +37,7 @@ def project_snapshot(state):
     project=state.get('project') or {}
     return {'project':project.get('name','') if isinstance(project,dict) else str(project),
             'state':state.get('phase','idle'),'visible':True,
-            'engine':'Codex' if state.get('authenticated') else 'Conexao necessaria',
+            'engine':'Codex' if state.get('authenticated') else 'Conexão necessária',
             'preview_url':state.get('preview_url'),
             'preview_version':project.get('revision') if isinstance(project,dict) else None,
             'activities':[{'id':'forge-status',**summary(state)}]}

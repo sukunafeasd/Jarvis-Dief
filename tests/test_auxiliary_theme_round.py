@@ -44,7 +44,7 @@ class AuxiliaryThemeTests(unittest.TestCase):
             setup=cases[0]
             self.assertEqual(setup._key_input.echoMode(),QLineEdit.EchoMode.Password)
             self.assertEqual(setup._key_input.text(),'')
-            self.assertEqual(sum(button.isChecked() for button in setup._os_btns.values()),1)
+            self.assertEqual(setup._name_input.accessibleName(),'Como chamar você')
             self.assertEqual(sum(button.isChecked() for button in cases[1]._voice_btns.values()),1)
         finally:
             for widget in cases:widget.close();widget.deleteLater()
@@ -94,11 +94,12 @@ class ResponseProgressTests(unittest.TestCase):
     def test_silent_turn_expires_but_new_activity_restarts_deadline(self):
         owner=self.owner()
         self.assertFalse(owner._response_stalled(0))
-        self.assertFalse(owner._response_stalled(29))
-        self.assertTrue(owner._response_stalled(30))
+        self.assertFalse(owner._response_stalled(12))
+        self.assertTrue(owner._response_stalled(13))
         owner._server_activity_serial+=1
-        self.assertFalse(owner._response_stalled(31))
-        self.assertFalse(owner._response_stalled(60))
+        self.assertFalse(owner._response_stalled(14))
+        self.assertFalse(owner._response_stalled(26))
+        self.assertTrue(owner._response_stalled(27))
 
 
 class FirstResponseTests(unittest.IsolatedAsyncioTestCase):

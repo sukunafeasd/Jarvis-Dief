@@ -63,6 +63,16 @@ def inventory_request(text):
                 re.search(r'\b(?:lembra|sabe)\s+(?:de|sobre)\s+mim\b',value))
 
 
+CATEGORIES={'preferencias':'preferences','gostos':'preferences','projetos':'projects','pessoas':'relationships','familia':'relationships','desejos':'wishes','notas':'notes'}
+
+
+def category_request(text):
+    """'o que voce lembra sobre projetos' pede a lista desse assunto salvo, nao uma busca pela palavra."""
+    value=re.sub(r'[,\s]+(?:senhor|jarvis|por favor)$','',recall_text(text)).strip(' .!?')
+    match=re.fullmatch(r'(?:.*\b(?:lembra|lembrar|sabe|salvo|salvas|salvos|lembrancas|memorias?)\b.*\b(?:sobre|de|das|dos|nas|nos)\s+)?(?:(?:os|as|meus|minhas)\s+)*(\w+)',value)
+    return CATEGORIES.get(match[1]) if match else None
+
+
 def topic_forms(word):
     aliases={'nome':{'name'},'idade':{'age'},'aniversario':{'birthday','nascimento'},'cidade':{'city'},
              'preferencias':{'preferences'},'gostos':{'preferences'},'voz':{'voice'},'vozes':{'voice','voz'}}
@@ -115,7 +125,8 @@ def topical_excerpt(text,words):
 def select_relevant(result,query='',question=''):
     """The same bounded evidence is used for voice and visual fragments."""
     if not isinstance(result,dict) or result.get('ok') is not True:return result
-    words=terms(query);inventory=inventory_request(question)
+    words=terms(query);category=category_request(question);inventory=bool(category) or inventory_request(question)
+    if category:words=[]
     if inventory:words=[word for word in words if word not in {'tudo','todas','todos'}]
     if not words and not inventory:return {**result,'items':[],'needs_clarification':True}
     proposals=bool(re.search(r'\b(?:(?:voce|vc)\s+(?:sugeriu|propos|recomendou)|suas?\s+(?:sugestoes|propostas))\b',normalize(question)))
@@ -128,6 +139,7 @@ def select_relevant(result,query='',question=''):
         detail=record.get('detail',record.get('value',''))
         if not isinstance(detail,str) or not detail.strip():continue
         history=str(row.get('id','')).startswith('conversation:')
+        if category and (str(row.get('category',''))!=category or re.search(r'\b(?:esta|estava|estao) (?:minimizad|maximizad|abert|fechad|tocand|pausad|ligad|desligad)',normalize(detail))):continue
         if history and (inventory or row.get('role')!='user' and not proposals):continue
         metadata=' '.join(str(row.get(key,'')) for key in ('id','key','title','category'))
         if words and not topic_matches(detail+' '+metadata,words):continue
@@ -154,7 +166,7 @@ def select_relevant(result,query='',question=''):
         key=evidence_key(excerpt) or (normalize(excerpt),)
         if normalize(excerpt)==normalize(question) or key in seen:continue
         seen.add(key);distinct.append(row)
-        if len(distinct)==3:break
+        if len(distinct)==(8 if category else 3):break
     return {**result,'items':distinct,'query':' '.join(words),'question':question,'topicFiltered':True,'needs_clarification':False}
 
 
@@ -180,6 +192,9 @@ def recall_request(text):
     if re.fullmatch(movement+r'\s+(?:no |na |o |a |ao |para o |pro )?'+mode,direct):return ''
     # Future reminders and orders to execute a protocol are not historical recall.
     if re.match(r'(?:lembre|lembra|lembrar)(?: me)?\s+(?:de|para)\s+(?:comprar|pagar|ligar|ativar|abrir|tomar|enviar|fazer)\b',direct):return None
+    if re.match(r'(?:me )?(?:lembre|lembra|lembrar)\b',direct):
+        from core.local_commands import parse
+        if (parse(text) or ('',))[0] in ('create_event','unclear'):return None      # tem dia ou horario: e um lembrete
     if re.search(r'\b(?:nao precisa lembrar|nao procure|esqueca|nao busque)\b',value):return None
     intent=(re.match(r'(?:lembra|lembre|lembrar|recorda|recorde|recordar|relembra|relembre|relembrar)\b',direct) or
             re.match(r'(?:o que|quais)\s+(?:(?:voce|vc|tu)\s+)?(?:se\s+)?(?:lembra|recorda)\b',direct) or
@@ -216,7 +231,8 @@ def retrieve(query,exclude_text='',now=None):
     from core import conversation_memory
     now=now or datetime.now(timezone.utc)
     query=' '.join(terms(query))
-    if not query and not inventory_request(exclude_text):
+    if category_request(exclude_text):query=''
+    elif not query and not inventory_request(exclude_text):
         return {'ok':True,'items':[],'needs_clarification':True,'query':'','question':exclude_text}
     # Candidate expansion and final filtering share the same topic vocabulary.
     memory=load_memory(strict=True)

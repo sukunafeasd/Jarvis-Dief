@@ -57,7 +57,10 @@ class IdleCursor(QObject):
             QApplication.setOverrideCursor(Qt.CursorShape.BlankCursor)
             self.hidden = True
 
+    _EVENTOS=frozenset((QEvent.Type.MouseMove,QEvent.Type.MouseButtonPress,QEvent.Type.Wheel,QEvent.Type.KeyPress,QEvent.Type.WindowDeactivate,QEvent.Type.Hide,QEvent.Type.Close))
+
     def eventFilter(self, watched, event):
+        if event.type() not in self._EVENTOS:return False   # passa por aqui todo evento do programa
         if self.owns(watched):
             if event.type() in (QEvent.Type.MouseMove, QEvent.Type.MouseButtonPress,
                                 QEvent.Type.Wheel, QEvent.Type.KeyPress):

@@ -25,7 +25,7 @@ class ResourceSettingsTests(unittest.TestCase):
                 self.assertGreaterEqual(len(registry.list_for_ui()),35)
                 window=ui.MainWindow(str(ui.BASE_DIR/'core/face_model.obj'))
                 window.get_plugins=registry.list_for_ui;window.get_plugin_settings=registry.settings_schemas
-                hub=SettingsHub(window,config,ui.C);hub.open_page('connections');hub.resize(1000,850);hub.show();self.app.processEvents();hub.refresh()
+                hub=SettingsHub(window,config,ui.C);page=hub.connections_page;hub.tabs.addWidget(page);hub.tabs.setCurrentWidget(page);page.show();hub.resize(1000,850);hub.show();self.app.processEvents();hub.refresh()
                 for name in ('gmail_compose','outlook_service','home_automation','mcp_bridge'):
                     identifier='plugin:'+name
                     self.assertIn(identifier,hub.connections_page.rows)

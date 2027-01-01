@@ -2,6 +2,15 @@
 from urllib.parse import urlsplit
 
 
+def launch(playwright):
+    """Edge do Windows; sem ele, o navegador privado preparado pelo Jarvis."""
+    args=['--enable-webgl','--ignore-gpu-blocklist']
+    try:return playwright.chromium.launch(channel='msedge',headless=True,args=args)
+    except Exception:
+        try:return playwright.chromium.launch(headless=True,args=args)
+        except Exception as error:raise RuntimeError('Nenhum navegador disponível para conferir a prévia. Instale o Microsoft Edge ou prepare o navegador em Configurações > Sistema.') from error
+
+
 def validate_candidate(url):
     origin=urlsplit(url)
     if origin.scheme!='http' or origin.hostname!='127.0.0.1' or not origin.port:
@@ -11,7 +20,7 @@ def validate_candidate(url):
     from io import BytesIO
     errors=[];failed=[]
     with sync_playwright() as playwright:
-        browser=playwright.chromium.launch(channel='msedge',headless=True,args=['--enable-webgl','--ignore-gpu-blocklist'])
+        browser=launch(playwright)
         try:
             # CSP already forbids service workers via an opaque sandbox origin.
             # Playwright's additional blocking shim throws inside that origin.

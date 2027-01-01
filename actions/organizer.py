@@ -5,7 +5,9 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
-DATABASE = Path(__file__).resolve().parents[1] / "memory" / "organizer.sqlite3"
+from core.local_data import data_file
+
+DATABASE = data_file("memory/organizer.sqlite3")
 
 
 def organizer_action(parameters, player=None, session_memory=None):

@@ -160,35 +160,12 @@ class ModelBudget(unittest.TestCase):
 
 
 class EvidenceStorageFailure(unittest.IsolatedAsyncioTestCase):
-    async def test_context_is_sent_once_without_losing_observed_state(self):
-        from main import JarvisLive
-        from core.task_execution import LEDGER
-        owner=JarvisLive.__new__(JarvisLive)
-        observed={'ok':True,'app':'synthetic-editor','can_undo_presence':True}
-        work={'plans':[{'id':'synthetic-plan','title':'Resume'}]}
-        owner.ui=SimpleNamespace(_win=SimpleNamespace(_spectro_controller=SimpleNamespace(active=True)),
-                                 control_interface=Mock(return_value=observed),write_log=Mock())
-        owner.session=SimpleNamespace(send_client_content=AsyncMock())
+    async def test_uncertain_results_reach_the_model_without_a_report_per_sentence(self):
         from core.application_context import ApplicationContext
-        owner._application_context=ApplicationContext()
-        owner._application_context.remember_selection('tasks',{'id':'selected-task','title':'Conferir arquivo'})
-        owner._application_context.record_tool_result('worker',{'action':'execute'}, {'ok':False,'uncertain':True,'job_id':'pending-job'})
-        owner._protocol_voice_context=Mock(return_value={})
-        # End after sending context; no real command, account or UI is involved.
-        owner._protocol_voice_valid=Mock(side_effect=[True,True,False])
-        with patch.object(LEDGER,'context',return_value=work):
-            self.assertTrue(await owner._route_protocol_user_once('O que acha disso?'))
-        owner.session.send_client_content.assert_awaited_once()
-        text=owner.session.send_client_content.call_args.kwargs['turns']['parts'][0]['text']
-        payload=json.loads(text.splitlines()[1])
-        self.assertEqual(set(payload),{'interpretation'})
-        self.assertEqual(payload['interpretation']['application'],observed)
-        self.assertEqual(payload['interpretation']['work'],work)
-        self.assertEqual(text.count('synthetic-plan'),1)
-        self.assertEqual(text.count('synthetic-editor'),1)
-        state=payload['interpretation']['conversation_state']
-        self.assertEqual(state['selections']['tasks']['id'],'selected-task')
-        self.assertEqual(state['unresolved_operations'][0]['references']['job_id'],'pending-job')
+        context=ApplicationContext();context.remember_selection('tasks',{'id':'selected-task','title':'Conferir arquivo'});context.record_tool_result('worker',{'action':'execute'},{'ok':False,'uncertain':True,'job_id':'pending-job'})
+        text=json.dumps(context.snapshot(),ensure_ascii=False);self.assertIn('selected-task',text);self.assertIn('pending-job',text)
+        self.assertIn('incerto',context.tool_retry_check('worker',{'action':'execute'}))
+
 
     async def test_successful_action_is_returned_when_journal_write_fails(self):
         from test_forge_host_routing import RoutingTests

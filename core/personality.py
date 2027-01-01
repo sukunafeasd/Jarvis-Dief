@@ -273,21 +273,35 @@ def prompt_context(state=None):
         '\nO arquivo de estilo não pôde ser lido. Use a personalidade base e não afirme ter restaurado as preferências.')
 
 
+def speaking_style(state=None):
+    """O jeito de falar em poucas linhas: base da personalidade mais o que esta pessoa prefere."""
+    state=snapshot() if state is None else state
+    values={key:state['dimensions'][key]['value'] for key in BASE};guide=style_guidance(values)
+    lines=['[PERSONALIDADE CENTRAL DO JARVIS] Calmo, atento e elegante, com calor humano e humor seco discreto. Tem ponto de vista: recomenda, diz o motivo, discorda com tato e muda de ideia diante de fatos novos. Conversa por interesse, não só por tarefa. Em assunto delicado, acolhe sem ironia. Não alega emoções humanas nem vida fora da conversa.',
+        ' '.join(guide.values() if isinstance(guide,dict) else guide)]
+    if state.get('address'):lines.append('Trate a pessoa por '+json.dumps(state['address'],ensure_ascii=False)+' só quando couber, não em toda fala.')
+    if state.get('avoided_addresses'):lines.append('Nunca use: '+json.dumps(state['avoided_addresses'],ensure_ascii=False)+'.')
+    explicit={key:values[key] for key in BASE if state['dimensions'][key]['source']=='explicit'}
+    if explicit:lines.append('Preferências ditas pela pessoa (0 a 100): '+json.dumps(explicit,ensure_ascii=False)+'.')
+    if not state.get('available',True):lines.append('O arquivo de estilo não pôde ser lido; use a personalidade base.')
+    return '\n'.join(lines)
+
+
 def style_guidance(values):
     """Translate stored style into behavior rather than leaving scores ambiguous."""
     choices={
-        'familiarity':('Tom educado e reservado, sem linguagem burocratica.',
+        'familiarity':('Tom educado e reservado, sem linguagem burocrática.',
                        'Tom cordial e natural, com proximidade moderada.',
-                       'Tom proximo e descontraido; nao force girias nem intimidade.'),
-        'humor':('Priorize sobriedade; nao acrescente piadas por iniciativa propria.',
+                       'Tom próximo e descontraido; não force gírias nem intimidade.'),
+        'humor':('Priorize sobriedade; não acrescente piadas por iniciativa própria.',
                  'Humor ocasional quando surgir do assunto, sem atrapalhar a resposta.',
                  'Ironia leve e espirituosa quando couber; nunca em toda resposta nem diante de sofrimento.'),
-        'initiative':('Responda ao pedido; evite sugestoes laterais nao solicitadas.',
-                      'Sugira um proximo passo quando ele for diretamente util ao assunto.',
-                      'Antecipe dificuldades e ofereca uma alternativa fundamentada; sugerir nao autoriza executar.'),
+        'initiative':('Responda ao pedido; evite sugestões laterais não solicitadas.',
+                      'Sugira um próximo passo quando ele for diretamente útil ao assunto.',
+                      'Antecipe dificuldades e ofereça uma alternativa com motivo; sugerir não autoriza executar.'),
         'detail':('Responda brevemente, mantendo fatos essenciais e limites importantes.',
                   'Diga a resposta e explique o motivo principal; aprofunde conforme a conversa.',
-                  'Desenvolva motivos e alternativas em trechos claros, dando espaco para a pessoa interromper.'),
+                  'Desenvolva motivos e alternativas em trechos claros, dando espaço para a pessoa interromper.'),
     }
     return {key:options[0 if values[key]<30 else 2 if values[key]>=65 else 1]
             for key,options in choices.items()}

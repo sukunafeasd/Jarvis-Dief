@@ -28,7 +28,7 @@ class SpokenStyle(unittest.TestCase):
         low=personality.style_guidance(dict.fromkeys(personality.BASE,10))
         high=personality.style_guidance(dict.fromkeys(personality.BASE,90))
         for key in personality.BASE:self.assertNotEqual(low[key],high[key])
-        self.assertIn('nao autoriza executar',high['initiative'])
+        self.assertIn('não autoriza executar',high['initiative'])
         self.assertIn('sofrimento',high['humor'])
 
 

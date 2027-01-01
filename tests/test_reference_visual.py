@@ -242,8 +242,8 @@ class ReferenceSettingsTests(unittest.TestCase):
                                 continue
                             hub.open_page(page)
                             QTest.qWait(500)
-                            self.assertEqual(hub.tabs.count(), 6)
-                            self.assertEqual(hub.navigation.count(), 6)
+                            self.assertEqual(hub.tabs.count(), 10)
+                            self.assertEqual(hub.navigation.count(), 10)
                             hub.grab().save(str(OUTPUT / ('settings-' + page + '-' + str(width) + '.png')))
                     setup = ui.SetupOverlay()
                     setup.resize(580, 420); setup.show(); QTest.qWait(100)

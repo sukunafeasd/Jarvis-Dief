@@ -4,7 +4,7 @@ from core.protocol_commands import normalize
 
 
 def request(text,active=False):
-    value=normalize(text)
+    value=re.sub(r'\bastral\b','espectro',normalize(text))
     prefix=r'(?:(?:por favor|pode|poderia|quero)\s+)?'
     if re.fullmatch(prefix+r'(?:ative|ativa|ativar|entre|entrar|liga|ligue|abrir|abra)\s+(?:o |no )?(?:modo )?espectro',value):return ('enter',{})
     if re.fullmatch(prefix+r'(?:desative|desativa|desativar|saia|sair|feche|fechar|desligue)\s+(?:o |do )?(?:modo )?espectro',value) or active and value in ('volte para a base','volta pra base','voltar para a base','volta para a base','volte para o jarvis','volta pra base do jarvis'):

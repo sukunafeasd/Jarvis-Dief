@@ -229,7 +229,7 @@ class InterruptionIntegrationTests(unittest.IsolatedAsyncioTestCase):
         assistant.session=session_for([response(tool_call=NS(function_calls=[NS(id='1',name='first'),NS(id='2',name='second')]))])
         with self.assertRaises(asyncio.CancelledError):await assistant._receive_audio()
         self.assertEqual(assistant._execute_tool.await_count,1)
-        sent=assistant.session.send_tool_response.call_args.kwargs['function_responses']
+        sent=[item for call in assistant.session.send_tool_response.call_args_list for item in call.kwargs['function_responses']]
         self.assertTrue(sent[1].response['result']['cancelled'])
 
     async def test_late_device_write_does_not_advance_cancelled_presentation(self):

@@ -6,7 +6,8 @@ import threading
 from pathlib import Path
 
 MODEL_NAME = 'vosk-model-small-pt-0.3'
-MODEL_DIR = Path(__file__).resolve().parents[1] / 'memory' / 'speech_models' / MODEL_NAME
+from core.local_data import data_dir
+MODEL_DIR = data_dir('memory/speech_models/' + MODEL_NAME)
 MODEL_URL = 'https://alphacephei.com/vosk/models/' + MODEL_NAME + '.zip'
 
 

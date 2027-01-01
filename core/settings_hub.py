@@ -6,6 +6,7 @@ import os
 import weakref
 import queue
 from core.bounded_work import BoundedWork
+from pathlib import Path
 from PyQt6.QtCore import QTimer, pyqtSignal, Qt, QSize, QEvent
 from PyQt6.QtGui import QFont, QColor
 from PyQt6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QStackedWidget, QListWidget, QWidget,
@@ -21,8 +22,38 @@ _CONNECTION_WORK=BoundedWork(workers=3,capacity=6,name='ConnectionSetup')
 class SettingsHub(SettingsSurface):
     connection_done = pyqtSignal(object)
 
-    def __init__(self, window, config_path, palette):
+    def __init__(self, window, config_path, palette, aos_poucos=False):
+        """`aos_poucos`: monta uma pagina por vez, entre um quadro e outro, sem prender a tela."""
         super().__init__(window)
+        self.pronta=False;self._animado=False;self._obra=self._montar(window,config_path)
+        if aos_poucos:
+            next(self._obra);self._pedreiro=QTimer(self);self._pedreiro.setInterval(45);self._pedreiro.timeout.connect(self._etapa);self._pedreiro.start()
+        else:self.terminar()
+
+    def _etapa(self):
+        try:next(self._obra)
+        except StopIteration:self._pedreiro.stop();self.pronta=True;self._aquecer()
+
+    def terminar(self):
+        """Conclui agora o que faltar montar."""
+        if self.pronta:return
+        if hasattr(self,'_pedreiro'):self._pedreiro.stop()
+        for _ in self._obra:pass
+        self.pronta=True
+
+    def _aquecer(self):
+        """Mede e pinta cada pagina uma vez, escondida: a primeira visita ja sai pronta."""
+        screen=self.window.screen() if hasattr(self.window,'screen') else None
+        if screen is not None:self.resize(screen.size())
+        self.ensurePolished();keys=list(range(self.tabs.count()));rows=iter(keys)
+        def one():
+            index=next(rows,None)
+            if index is None or self.isVisible():self._calor.stop();return
+            page=self.tabs.widget(index)
+            if page is not None:page.ensurePolished();page.resize(self.tabs.size());page.grab()
+        self.layout().activate();self._calor=QTimer(self);self._calor.setInterval(70);self._calor.timeout.connect(one);self._calor.start()
+
+    def _montar(self, window, config_path):
         self.window, self.config_path = window, config_path
         from core.connection_states import ConnectionChecks
         self._connection_checks=getattr(window,'_connection_checks',None) or ConnectionChecks();self._closed=False
@@ -46,7 +77,7 @@ class SettingsHub(SettingsSurface):
         layout.addLayout(workspace,1)
         header = QHBoxLayout(); self.section_title=QLabel('Perfil'); self.section_title.setObjectName('settingsTitle'); header.addWidget(self.section_title); header.addStretch()
         close = QPushButton(); close.setObjectName('settingsClose'); close.setIcon(glyph('x')); close.setFixedSize(38,38)
-        close.setAccessibleName('Voltar ao Jarvis'); close.setToolTip('Voltar ao Jarvis'); close.clicked.connect(self.close); header.addWidget(close)
+        close.setAccessibleName('Voltar ao Jarvis'); close.setToolTip('Voltar ao Jarvis'); close.clicked.connect(self.fechar_suave); header.addWidget(close);self.sair=close
         workspace.addLayout(header)
         self.tabs = QStackedWidget(); workspace.addWidget(self.tabs,1)
         self.navigation.currentRowChanged.connect(self.tabs.setCurrentIndex)
@@ -55,10 +86,11 @@ class SettingsHub(SettingsSurface):
         def add_page(page,title,icon,key):
             from core.system_knowledge import SETTINGS_PAGES
             title=SETTINGS_PAGES[key]['title']
-            icons={'profile':'user-round','appearance':'monitor','connections':'link','ai':'brain','chat':'message-circle','activity':'activity'}
+            icons={'profile':'user-round','account':'palette','appearance':'monitor','connections':'link','skills':'wand-sparkles','tuning':'sliders-horizontal','plugins':'blocks','ai':'brain','chat':'message-circle','activity':'activity','system':'cpu'}
             item = QListWidgetItem(glyph(icons[key]), title)
             self.page_indices[key]=self.tabs.count()
             self.navigation.addItem(item);self.tabs.addWidget(page)
+        yield
         cfg = self._config()
         profile = QWidget(); profile_layout=QVBoxLayout(profile);profile_layout.setContentsMargins(0,0,8,12);profile_layout.setSpacing(14)
         self.profile_top=QHBoxLayout();self.profile_top.setSpacing(12);profile_layout.addLayout(self.profile_top)
@@ -68,7 +100,12 @@ class SettingsHub(SettingsSurface):
         self.name = QLineEdit(cfg.get("user_name", "")); form.addRow(field_label('Como chamar você','Seu nome ou apelido.','message-circle'), self.name)
         self.assistant_name = QLineEdit(cfg.get('assistant_name','DIEF JARVIS')); form.addRow(field_label('Nome do assistente','A identidade do seu assistente.','bot'),self.assistant_name)
         self.city = QLineEdit(cfg.get("city", "")); form.addRow(field_label('Cidade do clima','Local das previsões.','map-pin'), self.city)
-        self.visual = QComboBox(); self.visual.addItem("Rosto","face"); self.visual.addItem("Núcleo","core"); self.visual.setCurrentIndex(1 if window.hud.hud_style=="core" else 0); form.addRow(field_label('Visual do holograma','','box'),self.visual)
+        self.visual = QComboBox(); self.visual.addItem("Rosto","face"); self.visual.addItem("Núcleo","core"); self.visual.setCurrentIndex(1 if window.hud.hud_style=="core" else 0); visual_row=field_label('Visual do holograma','','box');form.addRow(visual_row,self.visual)
+        from core import themes
+        if themes.installed():
+            # O Jarvis agora e sempre o holograma; a preferencia antiga fica guardada.
+            for widget in (visual_row,self.visual):widget.hide()
+            form.setRowVisible(self.visual,False)
         self.panel_sounds_muted=LightSwitch();self.panel_sounds_muted.setAccessibleName('Silenciar sons do painel');self.panel_sounds_muted.setChecked(cfg.get('panel_sounds_muted') is True);form.addRow(field_label('Silenciar sons do painel','Sons de interação da interface.','volume-2'),self.panel_sounds_muted)
         self.panel_sounds_muted.toggled.connect(self._set_panel_sounds_muted)
         self._set_panel_sounds_muted(self.panel_sounds_muted.isChecked())
@@ -76,33 +113,33 @@ class SettingsHub(SettingsSurface):
         self.interests = QTextEdit(); self.interests.setPlainText(cfg.get("news_interests", "")); self.interests.setFixedHeight(54); form.addRow(field_label('Preferências de notícias','Temas separados por vírgula.','newspaper'), self.interests)
         self.count = QSpinBox(); self.count.setRange(1,10); self.count.setValue(int(cfg.get("news_count",5)));self.count.setMaximumWidth(110); form.addRow(field_label('Quantidade de notícias','','hash'),self.count)
         self.brief=LightSwitch();self.brief.setAccessibleName('Atualização do dia ao iniciar ou retomar a conversa');self.brief.setChecked(bool(cfg.get('morning_brief_enabled',True)));form.addRow(field_label('Atualização do dia','Ao iniciar ou retomar a conversa.','sunrise'),self.brief)
-        if os.name == 'nt':
-            from core.windows_autostart import enabled
-            self.autostart = LightSwitch();self.autostart.setAccessibleName('Abrir com o Windows como administrador')
-            self.autostart_notice = QLabel(); self.autostart_notice.setWordWrap(True)
-            try:
-                self.autostart.setChecked(enabled())
-            except Exception:
-                self.autostart.setEnabled(False)
-                self.autostart_notice.setText('Não consegui consultar a inicialização no Windows.')
-            form.addRow(field_label('Abrir com o Windows como administrador','','shield-check'),self.autostart); form.addRow(self.autostart_notice)
-            self.autostart_notice.setVisible(bool(self.autostart_notice.text()))
-            self.autostart.toggled.connect(self._set_windows_autostart)
         from core.personality_view import PersonalityView
         personality_section=SettingsSection('PERSONALIDADE DO JARVIS','Perfil atual','brain')
         self.personality_view=PersonalityView();personality_section.outer.addWidget(self.personality_view)
         profile_layout.addWidget(personality_section)
-        save = QPushButton("Salvar perfil");save.setFixedWidth(320);save.setIcon(glyph('save')); save.setObjectName('primaryAction'); save.clicked.connect(self.save);profile_layout.addWidget(save,0,Qt.AlignmentFlag.AlignHCenter)
+        save = QPushButton("Salvar perfil");save.setFixedWidth(320);save.setIcon(glyph('save')); save.setObjectName('primaryAction'); save.clicked.connect(self.save);profile_layout.addLayout(self._save_row(save))
         self.notice = QLabel(""); self.notice.setWordWrap(True); profile_layout.addWidget(self.notice);profile_layout.addStretch()
         profile_scroll=QScrollArea();profile_scroll.setWidgetResizable(True);profile_scroll.setFrameShape(QFrame.Shape.NoFrame);profile_scroll.setWidget(profile)
         add_page(profile_scroll,"Perfil",QStyle.StandardPixmap.SP_FileDialogInfoView,'profile')
+        yield
         appearance_page = QWidget();appearance_layout=QVBoxLayout(appearance_page);appearance_layout.setContentsMargins(0,0,8,12);appearance_layout.setSpacing(14)
         projection=SettingsSection('HOLOGRAMA E PROJEÇÕES','Movimento, cor e permanência das informações.','box');appearance_layout.addWidget(projection);form=projection.form
-        self.reduced=QCheckBox('Reduzir movimento das projeções');self.reduced.setChecked(bool(cfg.get('reduce_motion',False)));form.addRow(self.reduced)
+        self.reduced=LightSwitch();self.reduced.setAccessibleName('Reduzir movimento');self.reduced.setChecked(bool(cfg.get('reduce_motion',False)));form.addRow(field_label('Reduzir movimento','Mantém as informações e para as animações.','sliders-horizontal'),self.reduced)
+        self.reduced.toggled.connect(self._preview_motion)
+        self.clean=LightSwitch();self.clean.setAccessibleName('Tela limpa');self.clean.setChecked(cfg.get('interface_limpa',True) is not False);form.addRow(field_label('Tela limpa','Só o holograma. Controles aparecem ao mexer o mouse ou digitar.','monitor'),self.clean)
+        self.captions=LightSwitch();self.captions.setAccessibleName('Legendas da fala');self.captions.setChecked(cfg.get('legendas') is True);form.addRow(field_label('Legendas da fala','Mostra o que o Jarvis diz, na parte de baixo.','message-circle'),self.captions)
         self.hold = QSpinBox(); self.hold.setRange(0,120); self.hold.setSuffix(" s"); self.hold.setSpecialValueText("Manter na tela"); self.hold.setValue(int(cfg.get("presentation_hold",15))); self.hold.setMaximumWidth(170); form.addRow("Recolher após a fala",self.hold)
         self.selected_color = cfg.get('ui_color') or '#00d4ff'
         self.color_button = QPushButton(); self.color_button.setAccessibleName('Cor do holograma'); self.color_button.setToolTip('Cor do holograma'); self.color_button.setFixedSize(60,38)
-        self.color_button.clicked.connect(self.pick_color); self._update_swatch(); form.addRow('Cor do holograma',self.color_button)
+        self.color_button.clicked.connect(self.pick_color); self._update_swatch(); self.color_button.setParent(appearance_page); self.color_button.hide()  # a cor vem do tema da conta
+        self.quality=QComboBox()
+        for text,value in (('Automática','auto'),('Máxima','maxima'),('Alta','alta'),('Média','media'),('Leve','leve')):self.quality.addItem(text,value)
+        self.quality.setAccessibleName('Qualidade 3D');self.quality.setMaximumWidth(320);self.quality.setCurrentIndex(max(0,self.quality.findData(cfg.get('qualidade_3d','auto'))));form.addRow(field_label('Qualidade 3D','Automática acompanha a placa de vídeo e se ajusta sozinha.','cpu'),self.quality)
+        self.video_compat=LightSwitch();self.video_compat.setAccessibleName('Compatibilidade de vídeo');self.video_compat.setChecked(cfg.get('video_compativel') is True);self.video_compat.toggled.connect(self._set_video_compat);form.addRow(field_label('Compatibilidade de vídeo','Ligue só se a tela piscar. Vale na próxima abertura.','monitor'),self.video_compat)
+        from core import video
+        self.video_notice=QLabel(video.summary() or 'A medição aparece aqui depois da primeira abertura.');self.video_notice.setObjectName('settingsMeta');self.video_notice.setWordWrap(True);form.addRow(self.video_notice)
+        copy_video=QPushButton('Copiar diagnóstico de vídeo');copy_video.clicked.connect(self._copy_video);form.addRow(copy_video)
+        yield
         voice_section=SettingsSection('VOZ E ÁUDIO','Voz principal e dispositivos de áudio.','volume-2');appearance_layout.addWidget(voice_section);form=voice_section.form
         self.speech_provider=QComboBox();self.speech_provider.addItem('Fish Audio · voz DIEF JARVIS','fish_audio');self.speech_provider.addItem('Voz nativa da IA','gemini')
         from core.fish_audio import status as fish_status
@@ -115,30 +152,62 @@ class SettingsHub(SettingsSurface):
         fish_settings=QPushButton('Configurar voz Fish Audio');fish_settings.clicked.connect(lambda:self.open_plugin_settings('fish_audio'));form.addRow(fish_settings)
         from memory.config_manager import AVAILABLE_VOICES, DEFAULT_VOICE
         self.voice = QComboBox(); self.voice.addItems(AVAILABLE_VOICES); self.voice.setCurrentText(cfg.get('voice_name') or DEFAULT_VOICE); self.voice.setMaximumWidth(320); form.addRow('Voz nativa da IA',self.voice)
+        self.reasoning=QComboBox()
+        for text,value in (('Rápido','rapido'),('Equilibrado','equilibrado'),('Profundo','profundo')):self.reasoning.addItem(text,value)
+        self.reasoning.setAccessibleName('Raciocínio');self.reasoning.setMaximumWidth(320);self.reasoning.setCurrentIndex(max(0,self.reasoning.findData(cfg.get('raciocinio','equilibrado'))));form.addRow(field_label('Raciocínio','Quanto o Jarvis pensa antes de falar. Profundo demora um pouco mais.','brain'),self.reasoning)
         audio = QPushButton('Dispositivos de áudio'); audio.clicked.connect(lambda:self.open_overlay(window._open_audio_devices)); form.addRow(audio)
-        save_appearance = QPushButton('Salvar aparência');save_appearance.setFixedWidth(320);save_appearance.setIcon(glyph('save')); save_appearance.setObjectName('primaryAction'); save_appearance.clicked.connect(self.save); appearance_layout.addWidget(save_appearance,0,Qt.AlignmentFlag.AlignHCenter)
+        self.voice_volume=self._volume('Volume da voz',cfg.get('voice_volume',100));form.addRow(field_label('Volume da voz','Só a fala do Jarvis.','volume-2'),self.voice_volume)
+        self.sound_volume=self._volume('Volume dos sons do painel',cfg.get('panel_sounds_volume',50));form.addRow(field_label('Volume dos sons','Cliques, avisos e ambiente.','volume-2'),self.sound_volume)
+        self.sound_volume.sliderReleased.connect(self._preview_sound)
+        listen=SettingsSection('ESCUTA','Quando o microfone é usado.','mic');appearance_layout.addWidget(listen);form=listen.form
+        from memory.config_manager import get_push_to_talk_enabled
+        from core.hotkey import chord_label as hotkey_label
+        self.microphone=LightSwitch();self.microphone.setAccessibleName('Microfone ligado');self.microphone.setChecked(not getattr(window,'_muted',False));self.microphone.toggled.connect(self._set_microphone);form.addRow(field_label('Microfone','Também pela tecla F4.','mic'),self.microphone)
+        self.push_to_talk=LightSwitch();self.push_to_talk.setAccessibleName('Apertar para falar');self.push_to_talk.setChecked(get_push_to_talk_enabled());self.push_to_talk.toggled.connect(self._set_push_to_talk);form.addRow(field_label('Apertar para falar','O Jarvis só ouve enquanto você segura '+hotkey_label()+'.','keyboard'),self.push_to_talk)
+        self.listen_notice=QLabel();self.listen_notice.setObjectName('settingsMeta');self.listen_notice.setWordWrap(True);self.listen_notice.hide();form.addRow(self.listen_notice)
+        save_appearance = QPushButton('Salvar aparência');save_appearance.setFixedWidth(320);save_appearance.setIcon(glyph('save')); save_appearance.setObjectName('primaryAction'); save_appearance.clicked.connect(self.save); appearance_layout.addLayout(self._save_row(save_appearance))
         self.appearance_notice = QLabel(); self.appearance_notice.setWordWrap(True); appearance_layout.addWidget(self.appearance_notice);appearance_layout.addStretch()
         appearance_scroll=QScrollArea();appearance_scroll.setWidgetResizable(True);appearance_scroll.setWidget(appearance_page)
         add_page(appearance_scroll,'Aparência',QStyle.StandardPixmap.SP_ComputerIcon,'appearance')
-        activity = QWidget(); al = QVBoxLayout(activity); al.setContentsMargins(0,0,0,0); self.activity = QTextEdit(); self.activity.setReadOnly(True); al.addWidget(self.activity); add_page(activity,"Atividade",QStyle.StandardPixmap.SP_FileDialogDetailedView,'activity')
-        chat = QWidget(); cl = QVBoxLayout(chat); self.chat = QTextEdit(); self.chat.setReadOnly(True); cl.addWidget(self.chat)
+        yield
+        from core.activity_page import ActivityPage
+        activity=self.activity_page=ActivityPage(self);self.activity=activity.log;add_page(activity,"Atividade",QStyle.StandardPixmap.SP_FileDialogDetailedView,'activity')
+        chat = QWidget(); cl = QVBoxLayout(chat); self.chat = QTextEdit(); self.chat.setReadOnly(True); self.chat.setPlaceholderText('A conversa desta sessão aparece aqui.'); cl.addWidget(self.chat)
         row = QHBoxLayout(); self.message = QLineEdit(); self.message.setPlaceholderText('Mensagem para o Jarvis'); row.addWidget(self.message); send = QPushButton("Enviar"); send.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ArrowForward)); row.addWidget(send); cl.addLayout(row); send.clicked.connect(self.send); self.message.returnPressed.connect(self.send); add_page(chat,"Conversa",QStyle.StandardPixmap.SP_MessageBoxInformation,'chat')
         self.connection_done.connect(self._connection_finished)
-        from core.settings_connections import ConnectionsPage
-        self.connections_page=ConnectionsPage(self)
-        add_page(self.connections_page,"Conexões",QStyle.StandardPixmap.SP_DriveNetIcon,'connections')
+        yield
+        from core.ajustes_ui import PaginaAjustes
+        from core.conexoes_ui import PaginaConexoes
+        from core.habilidades_ui import PaginaHabilidades
+        self.services_page=PaginaConexoes(self);self.connection_notice=self.services_page.recado;add_page(self.services_page,'Conexões',QStyle.StandardPixmap.SP_DriveNetIcon,'connections')
+        yield
+        self.skills_page=PaginaHabilidades(self);add_page(self.skills_page,'Habilidades',QStyle.StandardPixmap.SP_ComputerIcon,'skills')
+        yield
+        self.tuning_page=PaginaAjustes(self);add_page(self.tuning_page,'Ajuste fino',QStyle.StandardPixmap.SP_ComputerIcon,'tuning')
+        yield
         ai = QWidget(); il = QVBoxLayout(ai);il.setContentsMargins(0,0,8,12);il.setSpacing(14)
         engine=SettingsSection('INTELIGÊNCIA PRINCIPAL','Conexão e estado do assistente.','brain');il.addWidget(engine)
         self.ai = QLabel(); self.ai.setWordWrap(True); engine.outer.addWidget(self.ai)
         key_form=engine.form
         self.ai_key=QLineEdit(); self.ai_key.setEchoMode(QLineEdit.EchoMode.Password); self.ai_key.setPlaceholderText('Credencial salva' if cfg.get('gemini_api_key') else 'Chave Gemini'); self.ai_key.setAccessibleName('Chave da IA Gemini'); key_form.addRow('Chave Gemini',self.ai_key)
         key_save=QPushButton('Salvar chave da IA');key_save.setIcon(glyph('save'));key_save.setMaximumWidth(230); key_save.clicked.connect(self.save_ai_key); engine.outer.addWidget(key_save)
+        self.voice_model=QComboBox()
+        for text,value in (('Automático: o mais novo que responder',''),('Gemini Live 1','gemini-live-1'),('Gemini 4 Live','gemini-4-live'),('Gemini 3.1 Live (o de antes)','gemini-3.1-flash-live-preview')):self.voice_model.addItem(text,value)
+        self.voice_model.setAccessibleName('Modelo de conversa');self.voice_model.setMaximumWidth(320);self.voice_model.setCurrentIndex(max(0,self.voice_model.findData(cfg.get('modelo_de_voz') or '')));self.voice_model.currentIndexChanged.connect(self._set_voice_model)
+        key_form.addRow(field_label('Modelo de conversa','No automático ele troca sozinho se um modelo parar de responder.','brain'),self.voice_model)
         self.ai_notice=QLabel(); self.ai_notice.setWordWrap(True); engine.outer.addWidget(self.ai_notice)
-        memory_section=SettingsSection('MEMÓRIA','Informações que o JARVIS guarda para as conversas.','book-open');il.addWidget(memory_section)
-        for title, callback in (("Consultar memória",window._open_memory_panel),):
-            button = QPushButton(title);button.setIcon(glyph('book-open'));button.setMaximumWidth(230); button.clicked.connect(lambda checked=False, cb=callback:self.open_overlay(cb)); memory_section.outer.addWidget(button)
-        il.addStretch(); add_page(ai,"IA e memória",QStyle.StandardPixmap.SP_DriveHDIcon,'ai')
-        order=['profile','appearance','connections','ai','chat','activity']
+        memory_section=SettingsSection('MEMÓRIA','O que o Jarvis guarda neste perfil. Uma instrução sua agora sempre vale mais que uma lembrança antiga.','book-open');il.addWidget(memory_section,1)
+        from core.memory_center import MemoryCenter
+        self.memory_center=MemoryCenter();memory_section.outer.addWidget(self.memory_center,1)
+        ai_scroll=QScrollArea();ai_scroll.setWidgetResizable(True);ai_scroll.setFrameShape(QFrame.Shape.NoFrame);ai_scroll.setWidget(ai); add_page(ai_scroll,"IA e memória",QStyle.StandardPixmap.SP_DriveHDIcon,'ai')
+        yield
+        from core.settings_system import SystemPage
+        self.system_page=SystemPage(self);add_page(self.system_page,'Sistema',QStyle.StandardPixmap.SP_ComputerIcon,'system')
+        yield
+        from core.theme_page import ThemePage
+        self.theme_page=ThemePage(self);add_page(self.theme_page,'Conta e tema',QStyle.StandardPixmap.SP_ComputerIcon,'account')
+        yield
+        order=['profile','account','connections','skills','tuning','appearance','ai','chat','activity','system']
         pages={key:self.tabs.widget(index) for key,index in self.page_indices.items()}
         items={key:self.navigation.item(index).clone() for key,index in self.page_indices.items()}
         self.navigation.blockSignals(True);self.navigation.clear()
@@ -146,8 +215,10 @@ class SettingsHub(SettingsSurface):
         for key in order:
             self.page_indices[key]=self.tabs.count();self.tabs.addWidget(pages[key]);self.navigation.addItem(items[key])
         self.navigation.blockSignals(False)
+        yield
         for field, name in ((self.name,'Como chamar você'),(self.city,'Cidade do clima'),(self.interests,'Preferências de notícias'),(self.count,'Quantidade de notícias'),(self.message,'Mensagem para o Jarvis')):
             field.setAccessibleName(name)
+        self._saved_fields=self._fields()
         for button in self.findChildren(QPushButton):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             if button not in (close,self.color_button):
@@ -157,6 +228,79 @@ class SettingsHub(SettingsSurface):
         self.navigation.currentRowChanged.connect(self._page_selected)
         self.navigation.setCurrentRow(0)
         self.timer = QTimer(self); self.timer.timeout.connect(self._refresh_tick); self.refresh()
+
+    # -- alteracoes pendentes ----------------------------------------------
+    def _save_row(self,save):
+        row=QHBoxLayout();row.setSpacing(12);row.addStretch();discard=QPushButton('Descartar');discard.setIcon(glyph('rotate-ccw'));discard.clicked.connect(self.discard);row.addWidget(discard);row.addWidget(save);row.addStretch()
+        return row
+
+    def _volume(self,name,value):
+        from PyQt6.QtWidgets import QSlider
+        slider=QSlider(Qt.Orientation.Horizontal);slider.setRange(0,100);slider.setAccessibleName(name);slider.setMaximumWidth(320);slider.setMinimumHeight(26)
+        slider.setValue(int(value) if isinstance(value,(int,float)) and not isinstance(value,bool) else 100);slider.setToolTip(str(slider.value())+'%');slider.valueChanged.connect(lambda v:slider.setToolTip(str(v)+'%'))
+        return slider
+
+    def _fields(self):
+        return {'name':self.name.text(),'assistant':self.assistant_name.text(),'city':self.city.text(),'visual':self.visual.currentData(),'muted':self.panel_sounds_muted.isChecked(),
+            'interests':self.interests.toPlainText(),'count':self.count.value(),'brief':self.brief.isChecked(),'reduced':self.reduced.isChecked(),'hold':self.hold.value(),'clean':self.clean.isChecked(),'captions':self.captions.isChecked(),'color':self.selected_color,
+            'provider':self.speech_provider.currentData(),'voice':self.voice.currentText(),'voice_volume':self.voice_volume.value(),'sound_volume':self.sound_volume.value(),'quality':self.quality.currentData(),'reasoning':self.reasoning.currentData()}
+
+    def pending_changes(self):return self._fields()!=self._saved_fields
+
+    def load_fields(self):
+        """Volta os campos ao que esta salvo, sem gravar nada."""
+        cfg=self._config()
+        self.name.setText(cfg.get('user_name',''));self.assistant_name.setText(cfg.get('assistant_name','DIEF JARVIS'));self.city.setText(cfg.get('city',''))
+        self.visual.setCurrentIndex(max(0,self.visual.findData(cfg.get('hud_style','face'))));self.panel_sounds_muted.setChecked(cfg.get('panel_sounds_muted') is True)
+        self.interests.setPlainText(cfg.get('news_interests',''));self.count.setValue(int(cfg.get('news_count',5)));self.brief.setChecked(bool(cfg.get('morning_brief_enabled',True)))
+        self.reduced.setChecked(bool(cfg.get('reduce_motion',False)));self.clean.setChecked(cfg.get('interface_limpa',True) is not False);self.captions.setChecked(cfg.get('legendas') is True);self.hold.setValue(int(cfg.get('presentation_hold',15)));self.selected_color=cfg.get('ui_color') or '#00d4ff';self._update_swatch()
+        from core.fish_audio import status as fish_status
+        self.speech_provider.setCurrentIndex(0 if cfg.get('speech_provider','fish_audio')=='fish_audio' and fish_status().get('configured') else 1)
+        from memory.config_manager import DEFAULT_VOICE
+        self.voice.setCurrentText(cfg.get('voice_name') or DEFAULT_VOICE);self.voice_volume.setValue(int(cfg.get('voice_volume',100)));self.sound_volume.setValue(int(cfg.get('panel_sounds_volume',50)))
+        self.quality.setCurrentIndex(max(0,self.quality.findData(cfg.get('qualidade_3d','auto'))));self.reasoning.setCurrentIndex(max(0,self.reasoning.findData(cfg.get('raciocinio','equilibrado'))))
+        self._saved_fields=self._fields();self.core_preview.sync_preview()
+
+    def _set_voice_model(self):
+        from memory.config_manager import mutate_config
+        try:mutate_config(lambda cfg:cfg.update(modelo_de_voz=self.voice_model.currentData()),path=self.config_path)
+        except (OSError,ValueError):self.ai_notice.setText('Não foi possível salvar esta opção.');return
+        self.ai_notice.setText('Reconectando com o modelo escolhido.')
+        if callable(getattr(self.window,'on_connection_test',None)):self.window.on_connection_test()
+
+    def _set_video_compat(self,on):
+        from memory.config_manager import mutate_config
+        try:mutate_config(lambda cfg:cfg.update(video_compativel=bool(on)),path=self.config_path);self.video_notice.setText('Feche e abra o Jarvis para aplicar.')
+        except (OSError,ValueError):self.video_notice.setText('Não foi possível salvar esta opção.')
+
+    def _copy_video(self):
+        from core import video
+        from PyQt6.QtWidgets import QApplication
+        QApplication.clipboard().setText(video.report());self.video_notice.setText('Diagnóstico copiado. Ele traz placa, quadros e tempos, sem dados pessoais.')
+
+    def discard(self):
+        changed=self.pending_changes();self.load_fields();self._preview_motion(self.reduced.isChecked())
+        text='Alterações descartadas.' if changed else 'Não havia alterações para descartar.';self.notice.setText(text);self.appearance_notice.setText(text)
+
+    def apply_preferences(self):self.save(quiet=True)
+
+    def _preview_motion(self,reduced):
+        from core.hud_glass import HudGlassFrame
+        for frame in self.findChildren(HudGlassFrame):frame.set_motion_reduced(reduced)
+
+    def _preview_sound(self):
+        sounds=getattr(self.window,'_ui_sounds',None)
+        if sounds:sounds.set_volume(self.sound_volume.value());sounds.play('listening')
+
+    def _set_microphone(self,on):
+        if getattr(self.window,'_muted',False)==on:self.window._toggle_mute()
+
+    def _set_push_to_talk(self,on):
+        from memory.config_manager import get_push_to_talk_enabled
+        if get_push_to_talk_enabled()!=on:self.window._toggle_ptt()
+        actual=get_push_to_talk_enabled()
+        if actual!=on:self.push_to_talk.blockSignals(True);self.push_to_talk.setChecked(actual);self.push_to_talk.blockSignals(False)
+        self.listen_notice.setText('' if actual==on else 'Não consegui ativar o atalho neste computador.');self.listen_notice.setVisible(actual!=on)
 
     def _config(self):
         try:
@@ -285,10 +429,9 @@ class SettingsHub(SettingsSurface):
         current=self._connection_checks.get(result['provider'])
         if current.get('generation')!=result.get('generation') or current.get('busy'):return
         self.connection_notice.setText(result['message'])
-        self.connections_page._local_at=0
-        self.connections_page._external_local.clear()
+        if 'connections_page' in self.__dict__:self.connections_page._local_at=0;self.connections_page._external_local.clear()
         busy=bool(self._connection_checks.get('gmail').get('busy'))
-        for button in self.connection_buttons:
+        for button in self.connection_buttons if 'connections_page' in self.__dict__ else ():
             if self.connections_page.gmail_editor.isAncestorOf(button):button.setEnabled(not busy)
         self.refresh()
 
@@ -311,7 +454,7 @@ class SettingsHub(SettingsSurface):
 
     def import_gmail_credentials(self):
         from core import gmail_connection as gmail
-        path,_=QFileDialog.getOpenFileName(self,"Selecionar JSON OAuth do Google para computador","","Credenciais Google (*.json)")
+        path,_=QFileDialog.getOpenFileName(self,"Selecionar JSON OAuth do Google para computador",str(Path.home()),"Credenciais Google (*.json)")
         if not path:
             return
         if not gmail.LOCK.acquire(blocking=False):
@@ -412,7 +555,7 @@ class SettingsHub(SettingsSurface):
                 actual = enabled()
             except Exception:
                 actual = not checked
-            self.autostart_notice.setText('Não consegui confirmar a alteração. Abra o Jarvis como administrador e tente novamente.')
+            self.autostart_notice.setText('Não consegui confirmar a alteração no Windows. Confira também em Gerenciador de Tarefas > Aplicativos de inicialização.')
         else:
             self.autostart_notice.setText('Início com o Windows ativado.' if actual else 'Início com o Windows desativado.')
         self.autostart.blockSignals(True)
@@ -425,7 +568,7 @@ class SettingsHub(SettingsSurface):
         sounds=getattr(self.window,'_ui_sounds',None)
         if sounds is not None:sounds.set_muted(muted)
 
-    def save(self):
+    def save(self,quiet=False):
         from memory.config_manager import mutate_config,AVAILABLE_VOICES,DEFAULT_VOICE
         name=self.assistant_name.text().strip() or 'DIEF JARVIS'
         user_name=self.name.text().strip()[:100]
@@ -435,14 +578,21 @@ class SettingsHub(SettingsSurface):
         try:
             def update(cfg):
                 cfg.update(speech_provider=self.speech_provider.currentData(),assistant_name=name,user_name=user_name,ui_color=color,
-                           hud_style=visual if visual in ('face','core') else 'face',voice_name=voice if voice in AVAILABLE_VOICES else DEFAULT_VOICE,city=self.city.text().strip()[:120],
-                           news_interests=self.interests.toPlainText().strip()[:1000],news_count=self.count.value(),presentation_hold=self.hold.value(),morning_brief_enabled=self.brief.isChecked(),reduce_motion=self.reduced.isChecked(),panel_sounds_muted=self.panel_sounds_muted.isChecked())
-            mutate_config(update,path=self.config_path)
+                           hud_style=visual if visual in ('face','core') else 'face',voice_name=voice if voice in AVAILABLE_VOICES else DEFAULT_VOICE,interface_limpa=self.clean.isChecked(),legendas=self.captions.isChecked(),city=self.city.text().strip()[:120],
+                           news_interests=self.interests.toPlainText().strip()[:1000],news_count=self.count.value(),presentation_hold=self.hold.value(),morning_brief_enabled=self.brief.isChecked(),reduce_motion=self.reduced.isChecked(),voice_volume=self.voice_volume.value(),panel_sounds_volume=self.sound_volume.value(),panel_sounds_muted=self.panel_sounds_muted.isChecked(),qualidade_3d=self.quality.currentData(),raciocinio=self.reasoning.currentData())
+            before=dict(getattr(self,'_saved_fields',{}));mutate_config(update,path=self.config_path)
         except (OSError,ValueError):
             message='Não foi possível salvar o perfil e a aparência. Confira o arquivo de preferências e o acesso à pasta do Jarvis.'
             self.notice.setText(message);self.appearance_notice.setText(message)
             return
+        self._saved_fields=self._fields()
+        if before.get('quality')!=self.quality.currentData() and hasattr(self.window,'_stage_run'):
+            from core.stage_view import LEVELS
+            self.window._stage_run('palco.quality('+str(LEVELS.get(self.quality.currentData(),'null'))+')')
+        if before.get('reasoning')!=self.reasoning.currentData() and callable(getattr(self.window,'on_connection_test',None)):self.window.on_connection_test()
         self._set_panel_sounds_muted(self.panel_sounds_muted.isChecked())
+        sounds=getattr(self.window,'_ui_sounds',None)
+        if sounds is not None and hasattr(sounds,'set_volume'):sounds.set_volume(self.sound_volume.value())
         self.window.hud.hud_style=visual if visual in ('face','core') else 'face'
         SettingsHub._apply_saved_identity(self,name,color)
         self.window._update_brief_btn(self.brief.isChecked())
@@ -458,6 +608,7 @@ class SettingsHub(SettingsSurface):
         if provider!=self._saved_speech_provider and self.window.on_voice_change:
             self.window.on_voice_change()
         self._saved_speech_provider=provider
+        if quiet:return
         self.notice.setText("Perfil salvo. Clima e notícias usam essas preferências nas próximas consultas.")
         self.appearance_notice.setText('Aparência salva.')
 
@@ -493,6 +644,11 @@ class SettingsHub(SettingsSurface):
     def refresh(self,active_only=False):
         page=next((key for key,index in self.page_indices.items() if index==self.tabs.currentIndex()),None) if active_only else None
         if not active_only or page=='profile':self.personality_view.refresh()
+        if not active_only or page=='activity':self.activity_page.refresh()
+        if page=='system':self.system_page.refresh()
+        if page=='account':self.theme_page.refresh()
+        if page=='appearance' and self.microphone.isChecked()==getattr(self.window,'_muted',False):
+            self.microphone.blockSignals(True);self.microphone.setChecked(not self.window._muted);self.microphone.blockSignals(False)
         if not active_only or page in ('activity','chat'):
             log = self.window._log.toPlainText()[-40000:]
             if (not active_only or page=='activity') and self.activity.toPlainText()!=log:
@@ -504,22 +660,102 @@ class SettingsHub(SettingsSurface):
                     self.chat.setPlainText(dialogue); self.chat.verticalScrollBar().setValue(self.chat.verticalScrollBar().maximum())
         state = getattr(self.window,"_connection_status",{"connected":False,"model":"--"})
         self._complete_ai_check(state)
-        if not active_only or page=='connections':
-            plugins = self.window.get_plugins() if self.window.get_plugins else []
-            self.connections_page.refresh(plugins,state)
-            self.connection_notice.setVisible(bool(self.connection_notice.text()))
+        if page=='connections':self.services_page.refresh()
+        if page=='tuning':self.tuning_page.refresh()
+        if 'connections_page' in self.__dict__ and (not active_only or self.connections_page.isVisible()):
+            self.connections_page.refresh(self.window.get_plugins() if self.window.get_plugins else [],state)
+        self.connection_notice.setVisible(bool(self.connection_notice.text()))
         if active_only and page!='ai':return
         from core.locale_pt_br import state_label, VISUALS
         self.ai.setText(f"Conexão: {'conectada' if state['connected'] else 'desconectada'}\nModelo: {state.get('model','--')}\nEstado: {state_label(self.window.hud.state)}\nMicrofone: {'silenciado' if self.window._muted else 'ativo'}\nVisual: {VISUALS.get(self.window.hud.hud_style,'Indisponível')}")
 
+    # -- entrar, trocar de pagina e sair com movimento ------------------------------------
+    def reabrir(self):
+        """A mesma tela de novo, com o que mudou desde a ultima vez."""
+        self.terminar();self._closed=False;self._leaving=False;self._animado=False
+        if getattr(self,'_detail_page',None) is not None:self._leave_detail();self.tabs.removeWidget(self._detail_page);self._detail_page.deleteLater();self._detail_page=None;self._detail_overlay=None
+        self.load_fields();self.notice.clear();self.appearance_notice.clear();self.services_page.volta()
+        from memory.config_manager import get_push_to_talk_enabled
+        self.push_to_talk.blockSignals(True);self.push_to_talk.setChecked(get_push_to_talk_enabled());self.push_to_talk.blockSignals(False)
+        self._vencidas={'skills','ai','chat','activity','profile'};self.navigation.setCurrentRow(0)
+
+    def _renovar(self,key):
+        if key not in getattr(self,'_vencidas',()):return
+        self._vencidas.discard(key)
+        if key=='skills':self.skills_page.montar()
+        elif key=='ai':self.memory_center.reload()
+        elif key=='profile':self.personality_view.refresh()
+
+    def _parado(self):return bool(self._config().get('reduce_motion',False))
+
+    def _desliza(self,start,end,ms,done=None):
+        from PyQt6.QtCore import QVariantAnimation
+        old=getattr(self,'_veu',None)
+        if old is not None:old.stop()
+        veil=self._veu=QVariantAnimation(self);veil.setStartValue(float(start));veil.setEndValue(float(end));veil.setDuration(ms);veil.valueChanged.connect(self.setWindowOpacity)
+        if done:veil.finished.connect(done)
+        veil.start()
+
+    def abrir(self):
+        """Entra por cima do holograma: a tela clareia enquanto os blocos sobem ate o lugar."""
+        self.terminar();self._animado=False
+        if self._parado():self.setWindowOpacity(1.);self.showFullScreen();self._animado=True;return
+        self.setWindowOpacity(0.);self.showFullScreen();QTimer.singleShot(0,self._entrada)
+
+    def _entrada(self):
+        if not self.isVisible():return
+        from core.entradas import Bloco,Entrada,_foto,blocos
+        self.layout().activate();page=self.tabs.currentWidget();parts=[Bloco(_foto(self.rail),self.rail.geometry(),(-70,0),1.,0.),Bloco(_foto(self.section_title),self.section_title.geometry(),(0,-18),1.,.05),Bloco(_foto(self.sair),self.sair.geometry(),(0,-18),1.,.05)]
+        if page is not None:parts+=blocos(page,self,.07,.04,(0,52))
+        layer=self._camada=getattr(self,'_camada',None) or Entrada(self);layer.tocar(self.rect(),self.chapa(),parts,.5);self._desliza(0.,1.,190);self._animado=True
+
+    def _entrar_pagina(self):
+        if not self.isVisible() or self._parado() or getattr(self,'_detail_transition',False):return
+        from core.entradas import Entrada,blocos
+        page=self.tabs.currentWidget()
+        if page is None:return
+        self.layout().activate();area=self.tabs.geometry();plate=self.chapa();layer=self._camada=getattr(self,'_camada',None) or Entrada(self);layer.tocar(area,plate.copy(area),blocos(page,self,0.,.028,(0,26)),.34)
+
+    def fechar_suave(self):
+        """O X: some em um sopro. Com alteracao pendente, pergunta antes."""
+        if self._parado() or not self.isVisible() or self.pending_changes():self.close();return
+        self._desliza(self.windowOpacity(),0.,150,self.close)
+
     def closeEvent(self,event):
-        self._closed=True
+        if not getattr(self,'_leaving',False) and not getattr(self.window,'_closed_for_shutdown',False) and self.isVisible() and hasattr(self,'_saved_fields') and self.pending_changes():
+            event.ignore();self._ask_pending();return
+        self._closed=True;self._animado=False;self.services_page.solta()
+        if getattr(self,'_camada',None) is not None:self._camada.acabar()
         if self._ai_check:
             self._connection_checks.invalidate('ai');self._ai_check=None
         self._ai_timeout.stop()
         self.timer.stop(); super().closeEvent(event)
 
+    def _ask_pending(self):
+        """Fechar com alteracoes nao salvas nunca as perde em silencio."""
+        from core.themed_dialog import choose
+        answer=choose(self,'Alterações não salvas','Você mudou o perfil ou a aparência e ainda não salvou.',(('Salvar','save','primary'),('Descartar','discard','secondary'),('Continuar editando','stay','secondary')),reduced=self.reduced.isChecked())
+        if answer=='save':self.save(quiet=True)
+        elif answer=='discard':self.load_fields()
+        else:return
+        self._leaving=True;self.close()
+
+    # A pagina antiga de credenciais proprias (OAuth do Gmail e afins) nao tem mais aba: nasce
+    # so se alguma parte antiga precisar dela.
+    _ANTIGAS=frozenset(('connections_page','connections','connection_buttons','gmail_email','gmail_client','gmail_secret','gmail_account'))
+
+    def __getattr__(self,name):
+        if name in SettingsHub._ANTIGAS and 'services_page' in self.__dict__ and not self.__dict__.get('_criando_antiga'):
+            from core.settings_connections import ConnectionsPage
+            self._criando_antiga=True
+            try:page=ConnectionsPage(self)
+            finally:self._criando_antiga=False
+            page.setParent(self);page.hide();self.connections_page=page;page.refresh(self.window.get_plugins() if self.window.get_plugins else [],getattr(self.window,'_connection_status',{'connected':False,'model':'--'}))
+            return self.__dict__[name]
+        raise AttributeError(name)
+
     def open_page(self,key):
+        if key=='plugins':key='connections';self.services_page.mostrar_so('Ferramentas do Jarvis')
         if key not in self.page_indices:raise ValueError('Seção de configurações desconhecida.')
         self.navigation.setCurrentRow(self.page_indices[key]);self.tabs.setCurrentIndex(self.page_indices[key])
 
@@ -550,7 +786,9 @@ class SettingsHub(SettingsSurface):
         return True
 
     def _page_selected(self,index):
-        if self.isVisible():self.refresh(active_only=True)
+        if self.isVisible():
+            self._renovar(next((key for key,at in self.page_indices.items() if at==index),''));self.refresh(active_only=True)
+            if self._animado:QTimer.singleShot(0,self._entrar_pagina)
         if index!=self.page_indices.get('connections') or not self.isVisible():return
         if os.environ.get('QT_QPA_PLATFORM')=='offscreen':return
         if hasattr(self.window,'_verify_saved_connections'):
@@ -559,10 +797,11 @@ class SettingsHub(SettingsSurface):
     def showEvent(self,event):
         self._closed=False;super().showEvent(event)
         if hasattr(self,'timer'):self.timer.start(1000)
-        if hasattr(self,'connections_page'):self._page_selected(self.navigation.currentRow())
+        if hasattr(self,'services_page'):self._page_selected(self.navigation.currentRow())
 
     def hideEvent(self,event):
         if hasattr(self,'timer'):self.timer.stop()
+        if self.windowOpacity()<1:self.setWindowOpacity(1.)
         super().hideEvent(event)
 
     def resizeEvent(self,event):
@@ -676,19 +915,11 @@ class SettingsHub(SettingsSurface):
         panel._test_done.connect(lambda ns,ok,msg:self._plugin_authorization_finished(ns,ok,msg))
         self._mount_detail(panel,selected[0].get('title') or name)
 
-    def open_skill(self,identifier):
-        from core.skill_library import run
-        value=run({'action':'read','id':identifier})
-        panel=QWidget(self);layout=QVBoxLayout(panel);layout.setContentsMargins(0,8,0,12)
-        source=QLabel('Fonte: '+value['source']);source.setWordWrap(True);source.setObjectName('settingsMeta');layout.addWidget(source)
-        text=QTextEdit();text.setReadOnly(True);text.setPlainText(value['text']);layout.addWidget(text,1)
-        self._mount_detail(panel,'Skill · '+identifier)
-
     def _plugin_authorization_finished(self,name,ok,message):
         from core.resource_policy import LOCAL
         provider=('desktop' if name=='desktop_accessibility' else 'plugin:'+name) if name in LOCAL else name
         self._connection_checks.invalidate(provider)
-        self.connections_page._external_local.pop(name,None)
+        if 'connections_page' in self.__dict__:self.connections_page._external_local.pop(name,None)
         generation=self._connection_checks.begin(provider)
         if generation is not None:
             state='connected' if ok else 'error'

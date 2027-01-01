@@ -20,9 +20,15 @@ def schedule(window,app):
         else:window.close();app.exit(1)
     def inspect():
         if finished:return
-        core=window.hud._spatial_core
-        if core and core._ready and window._environment.started:
-            core.page().runJavaScript('window.hologramDiagnostics()',lambda value:finish(True) if value and value.get('coreVisible') and value.get('framesRendered',0)>5 else QTimer.singleShot(100,inspect))
-        elif core and core.failed:finish(False)
-        else:QTimer.singleShot(100,inspect)
+        stage = window._stage
+        if stage and stage._ready:
+            stage.page().runJavaScript(
+                'window.stageDiagnostics?.()',
+                lambda value: finish(True) if isinstance(value, dict) and value.get('frames', 0) > 5
+                else QTimer.singleShot(100, inspect),
+            )
+        elif stage and stage.failed:
+            finish(False)
+        else:
+            QTimer.singleShot(100, inspect)
     QTimer.singleShot(100,inspect);QTimer.singleShot(60000,lambda:finish(False))

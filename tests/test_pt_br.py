@@ -29,12 +29,13 @@ class PortugueseTests(unittest.TestCase):
         overlay = ui.SetupOverlay()
         labels = [label.text() for label in overlay.findChildren(QLabel)]
         self.assertIn("DIEF JARVIS", labels)
-        self.assertIn("CHAVE DE API DO GEMINI", labels)
-        self.assertIn("SISTEMA OPERACIONAL", labels)
+        self.assertIn("Inteligência principal", labels)
+        self.assertIn("Como devo chamar você?", labels)
+        self.assertTrue(any('só é enviada ao Google' in label for label in labels))
         received = []
         overlay.done.connect(lambda key, system: received.append((key, system)))
         overlay._key_input.setText("test-key-not-a-real-secret")
-        overlay._sel("windows")
+        overlay._sel_os = "windows"
         overlay._submit()
         self.assertEqual(received, [("test-key-not-a-real-secret", "windows")])
         overlay.resize(440, 420)
@@ -63,7 +64,9 @@ class PortugueseTests(unittest.TestCase):
                       main.__dict__["get_voice"].__globals__["AVAILABLE_VOICES"])
         names = {item.name for item in config.tools[0].function_declarations}
         self.assertIn("save_memory", names)
-        self.assertIn("screen_process", names)
+        self.assertIn("system_status", names | set(__import__("core.ferramentas_ia",fromlist=["RARE"]).RARE))
+        # A tela e vista por olhar (core/ferramentas_vivas.py); a antiga ficou interna.
+        self.assertNotIn("screen_process", names)
 
     def test_native_dialog_locale(self):
         self.assertEqual(ui.PT_BR.name(), "pt_BR")

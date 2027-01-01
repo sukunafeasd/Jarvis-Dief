@@ -6,9 +6,9 @@ def release_status(state, release):
     current = state.get('current')
     latest = release['version']
     if not current:
-        return 'first_install', 'Preparando a primeira instalacao'
+        return 'first_install', 'Preparando a primeira instalação'
     if version(latest) <= version(current):
-        return 'current', 'Versao mais recente ja instalada' if version(latest) == version(current) else 'Versao local mais recente que a publicada'
+        return 'current', 'Versão mais recente já instalada' if version(latest) == version(current) else 'Versão local mais recente que a publicada'
     if state.get('rejected') == latest:
-        return 'rejected', 'Atualizacao com falha anterior. Versao estavel preservada'
-    return 'available', 'Versao mais recente disponivel: ' + latest
+        return 'rejected', 'Atualização com falha anterior. Versão estável preservada'
+    return 'available', 'Versão mais recente disponível: ' + latest

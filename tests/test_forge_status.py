@@ -40,10 +40,10 @@ class StatusTests(unittest.TestCase):
 
     def test_completed_files_are_not_false_render_success(self):
         status=summary({'phase':'idle','generation_verified':True,'preview_validation':'pending'})
-        self.assertEqual(status['title'],'Conferindo a previa')
+        self.assertEqual(status['title'],'Conferindo a prévia')
         status=summary({'phase':'idle','generation_verified':True,'preview_error':'Imagem vazia'})
         self.assertEqual(status['status'],'failed')
 
     def test_preview_is_ready_only_after_validation(self):
         status=summary({'phase':'ready','preview_validation':'passed','preview_url':'http://127.0.0.1/a'})
-        self.assertEqual(status['title'],'Previa pronta')
+        self.assertEqual(status['title'],'Prévia pronta')

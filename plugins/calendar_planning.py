@@ -23,6 +23,8 @@ def execute(p):
     elif p.get('source')=='provided':
         items=json.loads(p.get('events_json','[]'));complete=False
         if not isinstance(items,list) or len(items)>100:raise ValueError('Envie ate cem eventos.')
+        # Um evento informado na conversa costuma vir simples: {title,start,end}.
+        items=[{**item,'summary':item.get('summary') or item.get('title') or 'Evento',**{key:{'dateTime':item[key]} for key in ('start','end') if isinstance(item.get(key),str)}} if isinstance(item,dict) else item for item in items]
     else:raise ValueError('Fonte invalida.')
     intervals=[];unknown=[]
     for item in items:

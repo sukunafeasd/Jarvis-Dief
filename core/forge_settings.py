@@ -12,17 +12,17 @@ class ForgeConnection(QWidget):
         super().__init__();self.hub=hub;self.busy=False;self.setProperty('connectionTile',True)
         from core.settings_connections import ConnectionRow
         layout=QVBoxLayout(self);layout.setContentsMargins(0,0,0,0)
-        self.row=ConnectionRow('forge','Codex / Modo Forja','Motor de criacao separado da voz e da IA principal.',QStyle.StandardPixmap.SP_ComputerIcon,self.test,self.toggle)
+        self.row=ConnectionRow('forge','Codex / Modo Forja','Motor de criação separado da voz e da IA principal.',QStyle.StandardPixmap.SP_ComputerIcon,self.test,self.toggle)
         layout.addWidget(self.row)
         self.editor=QWidget();form=QFormLayout(self.editor);form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         self.auth=QComboBox();self.auth.addItem('Conectar conta ChatGPT','chatgpt');self.auth.addItem('Chave OpenAI API','apiKey')
-        form.addRow('Autenticacao',self.auth)
+        form.addRow('Autenticação',self.auth)
         self.key=QLineEdit();self.key.setEchoMode(QLineEdit.EchoMode.Password);self.key.setPlaceholderText('Chave protegida neste computador')
         self.key.setAccessibleName('Chave OpenAI exclusiva da Forja');form.addRow('Chave OpenAI',self.key)
-        self.model=QComboBox();self.model.setEditable(False);self.model.addItem('Modelo padrao da conta','')
-        form.addRow('Modelo de criacao',self.model)
+        self.model=QComboBox();self.model.setEditable(False);self.model.addItem('Modelo padrão da conta','')
+        form.addRow('Modelo de criação',self.model)
         self.connect=QPushButton('Conectar');self.connect.clicked.connect(self.authorize);form.addRow(self.connect)
-        self.notice=QLabel('Login ChatGPT e chave API possuem limites e formas de cobranca diferentes. A chave da Forja nao substitui a chave Gemini nem a voz Fish.')
+        self.notice=QLabel('Login ChatGPT e chave API possuem limites e formas de cobrança diferentes. A chave da Forja não substitui a chave Gemini nem a voz Fish.')
         self.notice.setWordWrap(True);self.notice.setTextFormat(Qt.TextFormat.PlainText);form.addRow(self.notice)
         self.editor.hide();layout.addWidget(self.editor)
         self.completed.connect(self._done)
@@ -77,7 +77,7 @@ class ForgeConnection(QWidget):
         self.busy=True;self.row.set_state('testing');self.connect.setEnabled(False)
         def work():
             try:result=callback()
-            except Exception as error:result={'ok':False,'error':'Conexao da Forja indisponivel ('+type(error).__name__+').'}
+            except Exception as error:result={'ok':False,'error':'Conexão da Forja indisponível ('+type(error).__name__+').'}
             try:self.completed.emit(result)
             except RuntimeError:pass
         threading.Thread(target=work,name='ForgeConnection',daemon=True).start()
@@ -85,7 +85,7 @@ class ForgeConnection(QWidget):
     def _done(self,result):
         if getattr(self.hub,'_closed',False):return
         self.busy=False;self.connect.setEnabled(True)
-        if not isinstance(result,dict):result={'error':'Resposta de conexao invalida.'}
+        if not isinstance(result,dict):result={'error':'Resposta de conexão inválida.'}
         url=result.get('auth_url') or result.get('authUrl')
         if url:
             from urllib.parse import urlparse
@@ -109,7 +109,7 @@ class ForgeConnection(QWidget):
         models=result.get('models') or []
         if models:
             current=self.model.currentData() if self._model_edited else result.get('model',self.model.currentData())
-            self.model.clear();self.model.addItem('Modelo padrao da conta','')
+            self.model.clear();self.model.addItem('Modelo padrão da conta','')
             for model in models:
                 identifier=model.get('id') or model.get('model') if isinstance(model,dict) else str(model)
                 if identifier:self.model.addItem(str(identifier),str(identifier))

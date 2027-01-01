@@ -394,3 +394,11 @@ body[data-compact="true"] .record { grid-template-columns:20px minmax(0,1fr);gap
 body[data-compact="true"] .record > div { min-width:0;overflow-wrap:anywhere; }
 body[data-compact="true"] .article-source { display:none; }
 body[data-compact="true"] .record p { display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden; }
+/* Barras de rolagem no tom do painel, inclusive durante a entrada de um cartao. */
+html { scrollbar-color:#2a6f92 transparent; scrollbar-width:thin; }
+/* Nota da pessoa: so o texto, grande; o titulo ja esta na moldura. */
+body[data-kind="note"] #symbol-space, body[data-kind="note"] #summary h1, body[data-kind="note"] footer { display:none; }
+body[data-kind="note"][data-compact="true"] main { display:block; padding:10px 12px; overflow:auto; }
+body[data-kind="note"] #summary, body[data-kind="note"] #details { margin:0; }
+body[data-kind="note"] #summary p, body[data-kind="note"] #details p, body[data-kind="note"] #details { font-size:15px; line-height:1.5; color:#edfaff; -webkit-line-clamp:unset; overflow:visible; white-space:pre-wrap; }
+@media (max-height:90px),(max-width:120px) { * { scrollbar-width:none !important; } }

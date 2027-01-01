@@ -2,6 +2,8 @@
 import json
 import time
 from pathlib import Path
+from core.graphics_mode import require_full
+require_full()
 from PyQt6.QtCore import QUrl, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor
 from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -19,7 +21,7 @@ class SpatialCoreView(QWebEngineView):
     ready = pyqtSignal()
     ultron_unavailable = pyqtSignal()
     neural_finished = pyqtSignal(str)
-    def __init__(self, parent, document="index.html"):
+    def __init__(self, parent, document="index.html", query=''):
         super().__init__(parent)
         self.setPage(LocalPage(self))
         self.page().setBackgroundColor(QColor('transparent') if document=='index.html' else QColor("#00060a"))
@@ -44,7 +46,7 @@ class SpatialCoreView(QWebEngineView):
         self._health.timeout.connect(self._check_health)
         self._health.start(1000)
         url=QUrl.fromLocalFile(str(Path(__file__).parent / "spatial" / document))
-        if document in ('index.html','space.html'):url.setQuery('staged=1')
+        if query or document in ('index.html','space.html'):url.setQuery(query or 'staged=1')
         self.load(url)
 
     def _on_loaded(self, ok):
@@ -105,6 +107,11 @@ class SpatialCoreView(QWebEngineView):
         if isinstance(result,dict) and result.get('ready') and not self._ready:
             self._ready=True
             self.ready.emit()
+
+    def _became_ready(self):
+        if self._ready or self.failed or not self._alive():return
+        self._ready=True
+        self.ready.emit()
 
     def _alive(self):
         return not self._closing and not sip.isdeleted(self)

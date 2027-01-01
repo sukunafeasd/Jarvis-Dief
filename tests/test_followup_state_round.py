@@ -47,6 +47,6 @@ class UltronFollowup(unittest.IsolatedAsyncioTestCase):
         await self.page.evaluate('''updateUltron({state:{phase:'active',findings:[{id:'defender',title:'Microsoft Defender',detail:{enabled:false,realtime:true},severity:'warning'}]},result:{mode:'diagnostic'}});
             advanceUltron({elapsed:0,cues:['A protecao do Microsoft Defender foi consultada.']});''')
         text=await self.page.locator('#ultron-projection').inner_text()
-        self.assertIn('Protecao indisponivel',text)
-        self.assertNotIn('Protecao em tempo real ativa',text)
+        self.assertIn('Proteção indisponível',text)
+        self.assertNotIn('Proteção em tempo real ativa',text)
         self.assertEqual(self.errors,[])

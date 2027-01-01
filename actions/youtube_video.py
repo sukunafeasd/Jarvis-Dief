@@ -310,7 +310,7 @@ def _handle_play(parameters: dict, player) -> str:
 
 def _handle_summarize(parameters: dict, player, speak) -> str:
     if not _TRANSCRIPT_OK:
-        return "youtube-transcript-api is not installed. Run: pip install youtube-transcript-api"
+        return __import__('core.componentes', fromlist=['missing']).missing('legendas do YouTube')
 
     url = _ask_for_url("Please paste the YouTube video URL:")
     if not url:

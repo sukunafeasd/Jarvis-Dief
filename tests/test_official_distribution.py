@@ -66,8 +66,9 @@ class OfficialDistributionTests(unittest.TestCase):
         personal=self.installation.root/'data/config/api_keys.json';personal.write_text('{"user_name":"Teste"}')
         memory=self.installation.root/'data/memory/local.json';memory.write_text('{"fact":"Teste"}')
         second=self.install(self.package('1.0.1'))
-        self.assertEqual((first/'config/api_keys.json').read_text(),personal.read_text())
-        self.assertEqual((second/'memory/local.json').read_text(),memory.read_text())
+        # O codigo nao aponta mais para os dados: uma versao nunca os carrega junto.
+        self.assertFalse((first/'config/api_keys.json').exists());self.assertFalse((second/'memory/local.json').exists())
+        self.assertIn('Teste',memory.read_text())
         self.assertEqual(self.installation.state()['previous'],'1.0.0')
         self.assertTrue(self.installation.rollback())
         self.assertEqual(self.installation.state()['current'],'1.0.0')
@@ -88,13 +89,11 @@ class OfficialDistributionTests(unittest.TestCase):
         self.assertTrue(self.installation.rollback())
         with patch('core.distribution.download',side_effect=OSError('offline')) as fetch:
             self.installation.install(next_release,lambda *args:None,self.stop)
-            fetch.assert_not_called()
-            with self.assertRaises(OSError):
-                self.installation.install(next_release,lambda *args:None,self.stop,retry_rejected=True)
-        self.assertEqual(self.installation.state()['rejected'],'1.0.1')
-        self.assertEqual(self.installation.state()['current'],'1.0.0')
-        with patch('core.distribution.download',side_effect=self.local_download):
+            self.assertEqual(self.installation.state()['current'],'1.0.0')
+            self.assertEqual(self.installation.state()['rejected'],'1.0.1')
+            # O pacote conferido continua guardado: a nova tentativa dispensa a rede.
             self.installation.install(next_release,lambda *args:None,self.stop,retry_rejected=True)
+            fetch.assert_not_called()
         self.assertEqual(self.installation.state()['current'],'1.0.1')
         self.assertTrue(self.installation.state()['pending'])
         self.assertEqual(personal.read_text(),'{"keep":true}')
@@ -108,33 +107,6 @@ class OfficialDistributionTests(unittest.TestCase):
         self.assertFalse(target.exists());self.stop.set()
         with patch('urllib.request.urlopen',return_value=io.BytesIO(data)),self.assertRaises(InterruptedError):download(item,target,lambda _:None,self.stop)
         self.assertFalse(target.exists())
-    def test_offline_launch_preserves_installation_and_probes_it(self):
-        import desktop_launcher
-        app=self.install(self.package());self.installation.confirm()
-        with patch.object(Installation,'prepare_python',return_value=Path('python.exe')),patch.object(desktop_launcher,'prepare_dependencies'),\
-            patch.object(desktop_launcher,'run_probe') as probe,patch.object(desktop_launcher,'install_launcher'):
-            value=desktop_launcher.prepare(self.installation.root,lambda *args:None,self.stop,fetch=lambda:(_ for _ in ()).throw(OSError('offline')))
-        self.assertEqual(value[2],app);probe.assert_called_once()
-
-    def test_opening_upgrades_one_to_two_and_preserves_accounts(self):
-        import desktop_launcher
-        self.install(self.package('1.0.0'));self.installation.confirm()
-        personal=self.installation.root/'data/config/api_keys.json'
-        personal.write_text('{"fixture":"preserved"}')
-        release=self.package('2.0.7')
-        with patch('core.distribution.download',side_effect=self.local_download),\
-            patch.object(Installation,'prepare_python',return_value=Path('python.exe')),\
-            patch.object(desktop_launcher,'prepare_dependencies') as dependencies,\
-            patch.object(desktop_launcher,'run_probe') as probe,\
-            patch.object(desktop_launcher,'install_launcher'):
-            ready=desktop_launcher.prepare(self.installation.root,lambda *args:None,self.stop,fetch=lambda:release)
-        self.assertEqual(ready[2],self.installation.application('2.0.7'))
-        self.assertTrue(self.installation.state()['pending'])
-        self.assertEqual(personal.read_text(),'{"fixture":"preserved"}')
-        dependencies.assert_called_once();probe.assert_called_once()
-        self.installation.confirm()
-        self.assertFalse(self.installation.state()['pending'])
-        self.assertTrue(self.installation.application('1.0.0').exists())
     def test_health_marker_cannot_write_outside_managed_sessions(self):
         from core.distribution_health import confirm_window
         sessions=self.installation.root/'sessions';sessions.mkdir()
@@ -170,14 +142,6 @@ class OfficialDistributionTests(unittest.TestCase):
         self.assertIn('1.0.0',(first/'memory/config_manager.py').read_text())
         self.assertFalse(self.installation.journal.exists())
 
-    def test_download_failure_uses_the_confirmed_version(self):
-        import desktop_launcher
-        app=self.install(self.package());self.installation.confirm();release=self.package('1.0.1')
-        with patch.object(Installation,'install',side_effect=OSError('download')),patch.object(Installation,'prepare_python',return_value=Path('python.exe')),\
-            patch.object(desktop_launcher,'prepare_dependencies'),patch.object(desktop_launcher,'run_probe') as probe,patch.object(desktop_launcher,'install_launcher'):
-            value=desktop_launcher.prepare(self.installation.root,lambda *args:None,self.stop,fetch=lambda:release)
-        self.assertEqual(value[2],app);probe.assert_called_once()
-
     def test_interrupted_environment_is_recreated(self):
         target=self.installation.root/'environment/Scripts/python.exe';target.parent.mkdir(parents=True);target.touch()
         calls=[]
@@ -200,7 +164,8 @@ class OfficialDistributionTests(unittest.TestCase):
         import desktop_launcher
         root=self.base/'test install & name';root.mkdir();folder=self.base/'test desktop'
         with patch.object(sys,'frozen',True,create=True):desktop_launcher.install_launcher(root,folder)
-        self.assertTrue((folder/'DIEF JARVIS.lnk').is_file())
+        from core.release_identity import INSTALL_FOLDER
+        self.assertTrue((folder / (INSTALL_FOLDER + '.lnk')).is_file())
 
     def test_cancel_stops_the_entire_installer_tree(self):
         import sys,time

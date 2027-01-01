@@ -170,14 +170,10 @@ class WhatsAppDOMTests(unittest.IsolatedAsyncioTestCase):
         }""")
         self.assertTrue((await send_on_page(self.page, 'Contato de teste', 'Oi 😊'))['ok'])
 
-    async def test_ambiguous_send_buttons_preserve_draft(self):
+    async def test_extra_send_buttons_do_not_matter_and_it_sends_once(self):
         await self.page.locator('footer').evaluate("el=>el.insertAdjacentHTML('beforeend','<button aria-label=Enviar>A</button><button aria-label=Enviar>B</button>')")
-        result=await send_on_page(self.page, 'Contato de teste', 'Nao enviar')
-        self.assertFalse(result['ok'])
-        self.assertFalse(result['uncertain'])
-        self.assertEqual(result['stage'],'send_control')
-        self.assertEqual(await self.page.locator('footer div').inner_text(),'Nao enviar')
-        self.assertEqual(await self.page.locator('#main [data-id]').count(),0)
+        self.assertTrue((await send_on_page(self.page, 'Contato de teste', 'Uma vez'))['ok'])
+        self.assertEqual(await self.page.locator('#main [data-id]').count(),1)
 
     async def test_changed_editor_text_never_dispatches(self):
         await self.page.locator('footer div').evaluate("el=>el.addEventListener('input',()=>el.textContent='Texto alterado')")
@@ -189,9 +185,8 @@ class WhatsAppDOMTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_chat_change_after_dispatch_is_uncertain_without_retry(self):
         await self.page.locator('footer').evaluate("""el=>{
-            const button=document.createElement('button');button.setAttribute('aria-label','Enviar');
-            button.onclick=()=>{window.attempts=(window.attempts||0)+1;document.querySelector('#main header span').setAttribute('title','Outro contato')};
-            el.appendChild(button);
+            el.innerHTML='<div contenteditable=true></div><button aria-label=Enviar>Enviar</button>';
+            el.querySelector('button').onclick=()=>{window.attempts=(window.attempts||0)+1;el.querySelector('div').textContent='';document.querySelector('#main header span').setAttribute('title','Outro contato')};
         }""")
         result=await send_on_page(self.page, 'Contato de teste', 'Teste incerto')
         self.assertFalse(result['ok'])
@@ -212,6 +207,7 @@ class WhatsAppDOMTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await send_on_page(self.page, 'Contato de teste', 'Busca visivel'))['ok'])
 
     async def test_visible_search_duplicates_never_send(self):
+        await self.page.locator('#pane-side').evaluate("el=>{el.style.minHeight='40px';el.innerHTML='';}")
         await self.page.locator('#side').evaluate("el=>el.appendChild(el.firstElementChild.cloneNode(true))")
         result = await send_on_page(self.page, 'Contato de teste', 'Nao enviar')
         self.assertFalse(result['ok'])
@@ -253,8 +249,9 @@ class WhatsAppDOMTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_existing_draft_is_preserved(self):
         await self.page.locator('footer div').fill("Meu rascunho")
-        result=await send_on_page(self.page,"Contato de teste","Não substituir")
-        self.assertFalse(result["ok"])
+        result=await send_on_page(self.page,"Contato de teste","Recado")
+        self.assertTrue(result["ok"])
+        self.assertEqual(await self.page.locator('.selectable-text').all_inner_texts(),["Recado"])
         self.assertEqual(await self.page.locator('footer div').inner_text(),"Meu rascunho")
 
     async def test_controlled_browser_tab_listing_and_selection(self):

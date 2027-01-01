@@ -1,0 +1,71 @@
+/* Procedural acting. A pose returns bone turns in radians (x forward/back, y twist, z side),
+   body travel and face. The stage blends from any pose to any other, so nothing snaps. */
+const S = Math.sin, C = Math.cos, P = Math.PI, clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = (t) => { t = clamp(t); return t * t * (3 - 2 * t); };
+const pulse = (t, every, length) => { const p = (t % every) / length; return p < 1 ? S(p * P) : 0; };
+const both = (o, bone, x = 0, y = 0, z = 0) => { o[`${bone}L`] = [x, y, z]; o[`${bone}R`] = [x, -y, -z]; };
+const rest = () => { const o = { face: { open: 1, happy: 0, mouth: 0, smile: .5, brow: 0, look: [0, 0], blush: .25 }, y: 0, x: 0, squash: 0, yaw: 0, tilt: 0, lift: 0 }; both(o, 'arm', .05, 0, -.36); both(o, 'fore', -.28, 0, .10); return o; };
+
+const ACTS = {
+  idle(o, t) { const b = S(t * 1.9); o.chest = [b * .018, 0, S(t * .7) * .02]; o.hips = [0, S(t * .5) * .05, S(t * .7) * -.018]; o.squash = b * .010; o.head = [S(t * 1.9 + 1) * .02, S(t * .43) * .20 * ease(S(t * .21) + .4), S(t * .37) * .05]; o.armL[2] += b * .03; o.armR[2] -= b * .03; o.face.look = [S(t * .43) * .5 * ease(S(t * .21) + .4), 0]; },
+  talk(o, t) { ACTS.idle(o, t); o.face.mouth = clamp(.25 + .45 * S(t * 13) + .3 * S(t * 7.3)); o.head[0] += S(t * 6) * .05; o.armR = [-.75 + S(t * 3.1) * .25, 0, .10 + S(t * 2.3) * .2]; o.foreR = [-1.0 + S(t * 4.1) * .3, 0, 0]; o.armL = [-.2 + S(t * 2.2) * .15, 0, -.2]; o.face.smile = .7; },
+  pet(o, t) { const b = S(t * 5); o.head = [.12, S(t * 2.4) * .16, .20 + b * .06]; o.chest = [.05, 0, .06]; o.squash = -.05 + b * .02; o.face = { ...o.face, happy: 1, smile: 1, blush: 1 }; both(o, 'arm', -.72, 0, -.62); both(o, 'fore', -1.55, 0, -.35); o.ears = .35; },
+  highfive(o, t) { const w = S(t * 9); o.armR = [-.30, 0, -1.10 + w * .05]; o.foreR = [-.30, 0, -1.15 + w * .38]; o.head = [-.06, -.12, -.10]; o.chest = [0, 0, .06]; o.face = { ...o.face, smile: 1, mouth: .45, blush: .5 }; o.y = Math.abs(S(t * 4.5)) * .03; },
+  dance(o, t) { const b = t * 6.6, k = S(b), h = Math.abs(S(b)); o.y = h * .07; o.squash = -.07 * (1 - h); o.hips = [0, k * .30, k * .13]; o.chest = [0, -k * .34, -k * .16]; o.head = [h * .10, k * .15, k * .16]; const up = S(b / 4) > 0; o.armL = [-.5, 0, up ? 1.5 + k * .45 : .3 + k * .4]; o.armR = [-.5, 0, up ? -.3 - k * .4 : -1.5 - k * .45]; both(o, 'fore', -.9, 0, .3); o.legL = [-Math.max(0, k) * .55, 0, .10]; o.shinL = [Math.max(0, k) * .75, 0, 0]; o.legR = [-Math.max(0, -k) * .55, 0, -.10]; o.shinR = [Math.max(0, -k) * .75, 0, 0]; o.face = { ...o.face, happy: up ? 1 : 0, smile: 1, mouth: .4 }; },
+  cheer(o, t) { const p = (t * 1.7) % 1, j = S(clamp(p / .6) * P); o.y = j * .26; o.squash = p > .6 ? -.16 * S((p - .6) / .4 * P) : j * .08; both(o, 'arm', -.2, 0, 1.25 + S(t * 14) * .12); both(o, 'fore', -.25, 0, .85); both(o, 'leg', -.25 * j, 0, .18 * j); both(o, 'shin', .6 * j, 0, 0); o.head = [-.18, 0, S(t * 5) * .08]; o.face = { ...o.face, happy: 1, smile: 1, mouth: .8, blush: .6 }; },
+  photo_pose(o, t) { o.hips = [0, .22, -.08]; o.chest = [0, .10, .08]; o.head = [0, -.18, .18]; o.armL = [.15, 0, .28]; o.foreL = [-.4, 0, -1.55]; o.armR = [-.95, 0, -.85]; o.foreR = [-1.75, 0, .30]; o.legR = [0, 0, -.12]; o.face = { ...o.face, wink: 1, smile: 1, blush: .5 }; o.squash = S(t * 2) * .01; },
+  walk(o, t, k) { const w = t * 7.2 * (k.pace || 1), s = S(w), c = C(w), step = .62; o.legL = [-s * step, 0, 0]; o.legR = [s * step, 0, 0]; o.shinL = [Math.max(0, c) * .95 + .06, 0, 0]; o.shinR = [Math.max(0, -c) * .95 + .06, 0, 0]; o.footL = [s * step * .35 - Math.max(0, c) * .30, 0, 0]; o.footR = [-s * step * .35 - Math.max(0, -c) * .30, 0, 0]; o.armL = [s * .62, 0, -.38]; o.armR = [-s * .62, 0, .38]; o.foreL = [-.5 - Math.max(0, -s) * .35, 0, .1]; o.foreR = [-.5 - Math.max(0, s) * .35, 0, -.1]; o.hips = [0, s * .13, c * .045]; o.chest = [.07, -s * .16, -c * .05]; o.head = [-.03, s * .05, c * .03]; o.y = Math.abs(c) * .035 - .012; o.turn = 1; o.face.smile = .7; },
+  sit(o, t) { o.y = -.25; both(o, 'leg', -1.42, .18, .12); both(o, 'shin', .52, 0, 0); both(o, 'foot', .35, 0, 0); o.hips = [-.10, 0, 0]; o.chest = [.12 + S(t * 1.9) * .02, 0, 0]; o.head = [-.02, S(t * .5) * .22, S(t * .6) * .06]; both(o, 'arm', .10, 0, -.10); both(o, 'fore', -.25, 0, 0); o.legL[0] += S(t * 2.2) * .07; o.legR[0] -= S(t * 2.2) * .07; },
+  sleep(o, t) { ACTS.sit(o, t); const b = S(t * 1.15); o.y = -.26; o.hips = [.04, 0, .05]; o.chest = [.10 + b * .035, 0, .08]; o.head = [.13 + b * .03, .08, .26]; both(o, 'arm', -.55, 0, -.42); both(o, 'fore', -1.15, 0, -.30); o.squash = b * .025; o.face = { ...o.face, open: 0, smile: .35, mouth: .06 + .08 * clamp(b) }; o.ears = .5; },
+  yawn(o, t) { const p = ease(S(clamp((t % 3.2) / 2.6) * P) * 1.4); o.head = [-.34 * p, 0, .06]; o.chest = [-.12 * p, 0, 0]; o.armR = [-1.25 * p, 0, .36 - .30 * p]; o.foreR = [-1.75 * p - .2, 0, .25 * p]; o.armL = [0, 0, -.36 + 1.9 * p]; o.squash = .05 * p; o.face = { ...o.face, open: 1 - p * .95, mouth: p, smile: .2 }; },
+  stretch(o, t) { const p = ease(S(clamp((t % 3.4) / 2.9) * P) * 1.3); both(o, 'arm', -.25 * p, 0, -.36 + 2.75 * p); both(o, 'fore', -.1, 0, .35 * p); o.chest = [-.20 * p, 0, S(t * 2) * .10 * p]; o.head = [-.20 * p, 0, 0]; o.squash = .10 * p; o.y = .03 * p; both(o, 'foot', .30 * p, 0, 0); o.face = { ...o.face, open: 1 - p, smile: .8 }; },
+  inspect(o, t) { const a = S(t * 1.1); o.hips = [.08, a * .15, 0]; o.chest = [.24, a * .20, 0]; o.head = [.12, a * .55, a * .10]; o.armR = [-1.55, 0, -.52]; o.foreR = [-1.55, 0, .62]; o.face = { ...o.face, brow: .5, smile: .3, look: [a * .8, -.25], open: .8 }; o.squash = -.03; },
+  giggle(o, t) { const b = S(t * 21) * .035; o.chest = [.14 + b, 0, b]; o.head = [.10 - b, 0, .12]; both(o, 'arm', -.85, 0, -.60); both(o, 'fore', -1.85, 0, -.35); o.face = { ...o.face, happy: 1, smile: 1, mouth: .4 + .2 * S(t * 21), blush: .9 }; },
+  read(o, t) { both(o, 'arm', -.72, 0, -.42); both(o, 'fore', -1.05, 0, -.42); o.head = [.34, S(t * .9) * .12, 0]; o.chest = [.06 + S(t * 1.9) * .015, 0, 0]; o.face = { ...o.face, look: [S(t * .9) * .5, -.6], open: .75, smile: .35 }; o.prop = 'book'; },
+  hide(o, t) { o.y = -.20; both(o, 'leg', -.95, .15, .1); both(o, 'shin', 1.55, 0, 0); both(o, 'foot', -.55, 0, 0); o.chest = [.42, 0, 0]; const peek = pulse(t, 3.2, 1.1); o.head = [.18 - peek * .28, S(t * 2.2) * .1, 0]; both(o, 'arm', -1.32 + peek * .35, 0, -.55); both(o, 'fore', -1.95 + peek * .4, 0, -.25); o.face = { ...o.face, open: peek > .3 ? 1.1 : .05, smile: .6, blush: .7 }; },
+  land(o, t) { const p = Math.exp(-(t % 2) * 5); o.squash = -.24 * p * C((t % 2) * 16); o.y = -.06 * p; both(o, 'arm', 0, 0, -.2 + .9 * p); both(o, 'leg', -.4 * p, 0, .1 * p); both(o, 'shin', .8 * p, 0, 0); both(o, 'foot', -.4 * p, 0, 0); },
+  sword(o, t) { const p = (t * 1.25) % 1, w = ease(p / .34), s = ease((p - .34) / .16), r = ease((p - .62) / .34); o.armR = [-1.9 * w * (1 - s) - .75 * s + .2 * r, 0, .10 - 1.05 * w * (1 - s) + .75 * s * (1 - r)]; o.foreR = [-.95 + .55 * s, 0, 0]; o.chest = [.08, (-.42 * w * (1 - s) + .46 * s) * (1 - r), 0]; o.hips = [0, (-.16 * w + .30 * s) * (1 - r), 0]; o.armL = [-.45, 0, .30]; o.foreL = [-1.0, 0, 0]; o.legL = [-.35 * s * (1 - r), 0, .10]; o.head = [.04, .08, 0]; o.face = { ...o.face, brow: -.7, smile: .5, mouth: .35 * s * (1 - r) }; o.prop = 'sword'; },
+  angry(o, t) { const st = pulse(t, 1.1, .32); o.chest = [.12, 0, 0]; o.head = [.16, S(t * 17) * .025, 0]; both(o, 'arm', .15, 0, .10); both(o, 'fore', -.75, 0, -.55); o.legR = [-.6 * st, 0, 0]; o.shinR = [.7 * st, 0, 0]; o.squash = -.03; o.face = { ...o.face, brow: -1, smile: -.8, open: .72, blush: .8 }; o.ears = .7; },
+  repair(o, t) { const w = S(t * 7); o.chest = [.28, .12, 0]; o.hips = [.05, 0, 0]; o.head = [.26, -.10, .10]; o.armR = [-1.05 + w * .22, 0, .08]; o.foreR = [-1.05 + w * .30, 0, .20]; o.armL = [-.95, 0, -.25]; o.foreL = [-.9, 0, -.2]; o.face = { ...o.face, brow: -.25, look: [-.2, -.6], smile: .3 }; o.prop = 'wrench'; },
+  drink(o, t, k) { const p = ease(S(clamp((t % 4) / 2.6) * P) * 1.5); o.armR = [-.75 - .30 * p, 0, .16]; o.foreR = [-1.25 - .72 * p, 0, -.85 * p]; o.head = [-.20 * p, 0, 0]; o.face = { ...o.face, open: 1 - p * .9, smile: .6, mouth: .22 * p }; o.prop = k.form === 'nego' ? 'hands_mate' : 'cup'; },
+  work(o, t) { both(o, 'arm', -.70, 0, -.34); o.foreL = [-1.02 + S(t * 17) * .09, 0, -.30]; o.foreR = [-1.02 - S(t * 15) * .09, 0, .30]; o.chest = [.12, 0, 0]; o.head = [.24, S(t * .8) * .10, 0]; o.face = { ...o.face, look: [S(t * 1.7) * .4, -.5], open: .82, smile: .25, brow: -.2 }; o.prop = 'laptop'; },
+  groom(o, t) { const b = S(t * 6); o.armR = [-1.35, 0, .12]; o.foreR = [-1.95 + b * .18, 0, .30]; o.head = [.12 + b * .08, -.16, .26]; o.chest = [0, 0, .05]; o.face = { ...o.face, open: .15, mouth: .2, smile: .7 }; },
+  fold(o, t) { both(o, 'arm', -.80, 0, -.62); both(o, 'fore', -1.35, 0, -.72); o.head = [.05, S(t * .7) * .14, .06]; o.chest = [-.04, 0, 0]; o.face = { ...o.face, open: .68, smile: .1, brow: -.35 }; },
+  guard(o, t) { o.hips = [0, .32, 0]; o.chest = [.05, -.10, 0]; o.head = [0, -.18 + S(t * .8) * .25, 0]; both(o, 'arm', -.62, 0, .12); both(o, 'fore', -1.25, 0, -.30); both(o, 'leg', 0, 0, .16); o.squash = -.03; o.face = { ...o.face, brow: -.6, smile: .1 }; },
+  glitch(o, t) { const n = (k) => (Math.abs(S(Math.floor(t * 14) * 12.9898 + k) * 43758.5) % 1) - .5; ACTS.idle(o, t); if (S(t * 3.1) > .2) { o.x = n(1) * .14; o.head = [n(2) * .5, n(3) * .7, n(4) * .5]; o.squash = n(5) * .18; } o.face.glitch = 1; },
+  special(o, t, k) { (SPECIAL[k.form] || ACTS.cheer)(o, t, k); },
+  think(o, t) { o.hips = [0, .10, 0]; o.head = [-.06, S(t * .9) * .22 + .12, .12]; o.chest = [.03, 0, 0]; o.armR = [-1.05, 0, -.30]; o.foreR = [-1.80 + S(t * 2.4) * .06, 0, .22]; o.armL = [-.55, 0, -.40]; o.foreL = [-1.35, 0, -.85]; o.face = { ...o.face, look: [.55, .55], smile: .2, brow: .5 }; },
+  sorry(o, t) { o.head = [.20, 0, .14]; o.chest = [.06, 0, 0]; both(o, 'arm', -.35, 0, .25); both(o, 'fore', -1.15, 0, .75); o.face = { ...o.face, brow: .8, smile: -.5, open: .8, look: [0, -.2] }; o.squash = S(t * 2) * .008; },
+  // ---- travel modes of the free companion ----
+  carried(o, t) { const w = S(t * 3.2); both(o, 'arm', -.15, 0, 2.05); both(o, 'fore', -.2, 0, .3); o.hips = [w * .10, 0, w * .12]; o.legL = [-.25 + S(t * 4) * .25, 0, .08]; o.legR = [-.25 - S(t * 4) * .25, 0, -.08]; both(o, 'shin', .55, 0, 0); o.head = [-.16, 0, w * .10]; o.squash = .07; o.face = { ...o.face, open: 1.15, mouth: .45, smile: .3 }; },
+  hang(o, t) { const w = S(t * 2.1); both(o, 'arm', -.1, 0, 2.45); both(o, 'fore', 0, 0, .15); o.tilt = w * .13; o.legL = [S(t * 2.1 + .6) * .3, 0, .05]; o.legR = [S(t * 2.1 + .3) * .3, 0, -.05]; both(o, 'shin', .35, 0, 0); o.head = [-.10, 0, -w * .12]; o.squash = .06; },
+  climb(o, t) { const s = S(t * 5.4); o.yaw = P; o.armL = [-.3, 0, 2.2 + s * .45]; o.armR = [-.3, 0, -2.2 + s * .45]; o.legL = [-.8 + s * .45, 0, .35]; o.legR = [-.8 - s * .45, 0, -.35]; both(o, 'shin', 1.1, 0, 0); o.hips = [0, 0, s * .09]; o.y = Math.abs(s) * .04; },
+  pounce(o, t) { const p = (t * .9) % 1, a = ease(p / .4), j = S(clamp((p - .4) / .45) * P); o.squash = -.18 * a * (p < .4 ? 1 : 0) + .10 * j; o.y = j * .30; o.chest = [.42 * a - .2 * j, 0, 0]; o.hips = [.10, S(t * 15) * .08 * (p < .4 ? a : 0), 0]; both(o, 'arm', -1.35 * Math.max(a * .7, j), 0, -.10); both(o, 'fore', -.5, 0, 0); both(o, 'leg', -.5 * a + .8 * j, 0, .1); both(o, 'shin', .9 * a, 0, 0); o.head = [-.30 * a, 0, 0]; o.turn = .7; o.face = { ...o.face, open: 1.15, smile: 1, brow: -.3 }; },
+  cursor(o, t) { ACTS.inspect(o, t); o.armR = [-1.45, 0, -.25]; o.foreR = [-.35 + S(t * 5) * .2, 0, 0]; o.face.smile = .8; },
+};
+const SPECIAL = {
+  original(o, t) { const p = (t * .55) % 1, s = ease(p / .62); ACTS.cheer(o, t); o.yaw = s * P * 2; o.tilt = 0; o.glow = S(p * P); },
+  byte(o, t) { ACTS.glitch(o, t); o.head = [0, S(t * 2) * .2, 0]; both(o, 'arm', -.5, 0, .9 + S(t * 6) * .3); o.face.rainbow = 1; o.y = Math.abs(S(t * 6)) * .04; },
+  mimi(o, t) { const p = (t * .5) % 1; o.yaw = ease(p / .5) * P * 2; o.y = S(clamp(p / .5) * P) * .20; both(o, 'arm', -.7, 0, -.55 + S(clamp(p / .5) * P) * 1.7); both(o, 'fore', -1.5, 0, -.3); o.head = [0, 0, .16]; o.legR = [.55 * S(clamp(p / .5) * P), 0, 0]; o.face = { ...o.face, happy: 1, smile: 1, blush: 1 }; },
+  ori(o, t) { const b = S(t * 1.6); o.lift = .22 + b * .08; o.head = [-.10, S(t * .9) * .35, b * .14]; both(o, 'arm', -.55, 0, .85 + b * .2); both(o, 'fore', -.6, 0, .3); o.ghost = .45 + .35 * S(t * 2.4); o.ears = -.6; o.face = { ...o.face, open: 1.2, smile: .9, mouth: .3 }; },
+  nox(o, t) { const b = S(t * 2.2); o.lift = .14 + b * .05; both(o, 'arm', -1.05, 0, .10); both(o, 'fore', -.75, 0, -.35); o.head = [.05, b * .16, 0]; o.orb = .6 + .4 * S(t * 4); o.face = { ...o.face, open: 1.2, smile: 1, brow: -.3 }; o.glow = .7 + .3 * b; },
+  null(o, t) { const p = ease(S(clamp((t % 3.6) / 3) * P) * 1.3); both(o, 'arm', -.6 * p, 0, -.36 + 1.55 * p); both(o, 'fore', -.5, 0, .5 * p); o.squash = .13 * p; o.head = [-.12 * p, S(t * .7) * .3, .22 * p]; o.chest = [.14 * p, 0, 0]; o.face = { ...o.face, open: .5 + .8 * p, smile: 1, brow: -.8 * p }; o.shade = p; },
+  nego(o, t) { ACTS.dance(o, t); },
+};
+export const ALIAS = { high_five: 'highfive', wave: 'highfive', look_around: 'inspect', dragged: 'carried', peek: 'hide', hop: 'cheer', celebrate: 'cheer' };
+const FLOAT = new Set(['ori', 'nox']);
+
+export function poseFor(action, t, context) {
+  const name = ALIAS[action] || action, o = rest(); (ACTS[name] || ACTS.idle)(o, t, context);
+  if (FLOAT.has(context.form)) { o.lift += .09 + S(t * 1.6) * .028; if (name === 'walk') { o.y = S(t * 4) * .03; o.chest = [.22, 0, 0]; o.sweep = .5; } if (name === 'sit' || name === 'sleep') o.lift -= .07; }
+  if (context.form === '001') {
+    o.armL[2] += .36; o.armR[2] -= .36;
+    o.armL[0] -= .05; o.armR[0] -= .05;
+    o.foreL[0] += .28; o.foreR[0] += .28;
+    o.foreL[2] -= .10; o.foreR[2] += .10;
+    for (const name of ['head', 'chest', 'hips']) if (o[name]) o[name][1] *= .45;
+    for (const name of ['armL','armR','foreL','foreR','legL','legR','shinL','shinR']) if(o[name]) o[name][0] *= .45;
+    o.turn = (o.turn || 0) * .25; o.yaw *= .25;
+  }
+  return o;
+}
+export const ACTIONS = Object.keys(ACTS);

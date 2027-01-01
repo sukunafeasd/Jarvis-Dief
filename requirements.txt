@@ -124,3 +124,12 @@ langdetect==1.0.9
 # macOS / Linux OS actions (volume, brightness, reminders) shell out to native
 # tools (pactl / brightnessctl / osascript / systemd), so no extra Python
 # packages are needed there — nothing Windows-specific is ever pulled in.
+imageio-ffmpeg               # audio e video: ffmpeg pronto, sem instalar nada a parte
+pydub                        # file_processor — converter e recortar audio
+winrt-runtime;                        sys_platform == "win32"   # leitor de texto em imagens do Windows
+winrt-Windows.Media.Ocr;              sys_platform == "win32"
+winrt-Windows.Graphics.Imaging;       sys_platform == "win32"
+winrt-Windows.Storage.Streams;        sys_platform == "win32"
+winrt-Windows.Globalization;          sys_platform == "win32"
+winrt-Windows.Foundation;             sys_platform == "win32"
+winrt-Windows.Foundation.Collections; sys_platform == "win32"

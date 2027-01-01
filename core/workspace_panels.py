@@ -153,7 +153,7 @@ class WorkspacePanel(QGraphicsView):
             self.input.clear(); self.submitted.emit(text)
 
     def choose_file(self):
-        path,_=QFileDialog.getOpenFileName(self,'Anexar ao terminal','','Fotos e arquivos (*)')
+        path,_=QFileDialog.getOpenFileName(self,'Anexar ao terminal',str(Path.home()),'Fotos e arquivos (*)')
         if path: self.attached.emit(path)
 
     def dragEnterEvent(self,event):

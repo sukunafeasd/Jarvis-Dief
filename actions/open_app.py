@@ -277,8 +277,8 @@ def open_app(
                                    'note': 'Abertura solicitada, mas a janela ainda não foi confirmada. Não afirme sucesso.'}, ensure_ascii=False)
             return f"Aberto: {app_name}."
         return (
-            f"Could not confirm that {app_name} launched. "
-            f"It may still be loading, or it might not be installed."
+            f"Não confirmei a abertura de {app_name}. "
+            "Ele pode ainda estar carregando ou não estar instalado."
         )
     except Exception as e:
         print(f"[open_app] Error: {e}")

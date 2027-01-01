@@ -4,7 +4,7 @@ STATES={'idle':'Em repouso','sleeping':'Em repouso','resting':'Em repouso','list
     'executing':'Executando','active':'Ativo','muted':'Microfone silenciado','error':'Erro',
     'connecting':'Conectando','disconnected':'Desconectado','connected':'Conectado'}
 VISUALS={'face':'Rosto','core':'Núcleo'}
-TOOLS={'desktop_accessibility':'Controle de aplicativos','gmail_control':'Gmail',
+TOOLS={'agenda':'Agenda','navegar':'Navegador do Jarvis','conexao':'Conexões','servicos':'Serviços ligados','casa':'Casa','consulta':'Consultas','musica':'Música','habilidade':'Habilidades','mensagens':'Mensagens','painel':'Painel Dief','exame':'Exame do computador','eu':'Jarvis','tela':'Tela','desktop_accessibility':'Controle de aplicativos','gmail_control':'Gmail',
     'skill_library':'Biblioteca de skills','playwright_mcp':'Playwright · navegador',
     'windows_mcp':'Windows · controles MCP','github_mcp':'GitHub','context7':'Context7 · documentacao',
     'markitdown':'Leitura MarkItDown','qdrant_memory':'Memoria semantica',

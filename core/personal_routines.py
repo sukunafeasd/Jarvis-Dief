@@ -6,7 +6,8 @@ from contextlib import closing
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
 
-DATABASE=Path(__file__).resolve().parents[1]/'memory'/'routines.sqlite3'
+from core.local_data import data_file
+DATABASE=data_file('memory/routines.sqlite3')
 DOMAINS=('tasks','calendar','gmail','weather','news')
 
 

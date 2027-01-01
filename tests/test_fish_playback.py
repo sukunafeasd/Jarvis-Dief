@@ -462,8 +462,8 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request.headers['model'], 'configured-model')
         self.assertEqual(body['format'], 'pcm')
         self.assertEqual(body['sample_rate'], 24000)
-        self.assertEqual(body['latency'], 'normal')
-        self.assertEqual(body['chunk_length'], 300)
+        self.assertEqual(body['latency'], 'balanced')
+        self.assertEqual(body['chunk_length'], 200)
         self.assertNotIn('prosody', body)
 
     async def test_rejects_http_errors_containers_empty_and_odd_pcm(self):

@@ -47,6 +47,33 @@ class SpectroTests(unittest.TestCase):
         self.assertTrue(self.owner.isVisible());self.assertIs(self.owner.hud,hud)
         self.assertFalse(window.timer.isActive());self.assertFalse(self.controller.active)
 
+    def test_screen_controls_work_without_voice(self):
+        self.start();strip=self.controller.strip;self.assertTrue(strip.isVisible())
+        observer=self.controller.observer;self.assertTrue(observer.enabled)
+        strip.buttons['watch'].click();self.assertFalse(observer.enabled);self.assertEqual(strip.state.text(),'Observação pausada')
+        strip.buttons['watch'].click();self.assertTrue(observer.enabled)
+        self.assertFalse(strip.buttons['clear'].isEnabled());strip.input.setText('Revisar isto');strip.pin.click()
+        self.assertEqual(self.controller.annotations.snapshot()['items'][0]['text'],'Revisar isto');self.controller._poll()
+        self.assertEqual(self.controller.annotations.snapshot()['count'],1)
+        strip.buttons['clear'].click();self.assertEqual(self.controller.annotations.snapshot()['count'],0)
+        self.controller.apply('scale',{'factor':.5});strip.refresh();strip.buttons['undo'].click();self.assertEqual(self.controller.window.width(),320)
+        self.owner._terminal_send=Mock();strip.input.setText('o que é isto?');strip.go.click()
+        self.owner._terminal_send.assert_called_once_with('o que é isto?');self.assertEqual(strip.input.text(),'')
+        strip.say('<b>resposta</b>');self.assertEqual(strip.reply.text(),'<b>resposta</b>')
+        strip.buttons['exit'].click();from PyQt6.QtTest import QTest;QTest.qWait(30)
+        self.assertTrue(self.owner.isVisible());self.assertIsNone(self.controller.strip)
+
+    def test_click_opens_controls_and_drag_does_not(self):
+        from PyQt6.QtTest import QTest
+        from PyQt6.QtCore import Qt,QPoint
+        self.start();window=self.controller.window;strip=self.controller.strip;strip.hide()
+        QTest.mouseClick(window,Qt.MouseButton.LeftButton);self.assertTrue(strip.isVisible());strip.hide()
+        QTest.mousePress(window,Qt.MouseButton.LeftButton,pos=QPoint(100,100));QTest.mouseMove(window,QPoint(60,60));QTest.mouseRelease(window,Qt.MouseButton.LeftButton,pos=QPoint(60,60))
+        self.assertFalse(strip.isVisible())
+
+    def test_astral_is_a_name_for_the_same_mode(self):
+        self.assertEqual(request('ative o modo astral'),('enter',{}));self.assertEqual(request('sair do astral',True),('exit',{}))
+
     def test_failed_renderer_restores_base_and_stops_timer(self):
         self.start();window=self.controller.window;window.view.unavailable.emit()
         self.assertTrue(self.owner.isVisible());self.assertFalse(self.controller.active)

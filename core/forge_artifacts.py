@@ -5,6 +5,7 @@ from PyQt6.QtGui import QColor
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 from PyQt6.QtWebEngineCore import QWebEnginePage,QWebEngineProfile
 from core.forge_controller import ForgeRequests
+from core.pin_layout import MAX_PINS
 
 class ArtifactPage(QWebEnginePage):
     expected_origin=None
@@ -70,7 +71,7 @@ def pin_artifact(window,data):
     if not re.fullmatch(r'[0-9a-f]{32}',identifier):raise ValueError('Artefato invalido.')
     key='forge:'+identifier
     if key in window._pin_previews:return
-    if key not in window._pin_capacity() and len(window._pin_capacity())>=6:raise ValueError('Ja ha seis previas fixadas.')
+    if key not in window._pin_capacity() and len(window._pin_capacity())>=MAX_PINS:raise ValueError('Já há oito peças fixadas. Tire uma antes.')
     frame=PinnedPreviewFrame(window._scene_stage);frame.set_accent('#67d9ad')
     layout=QVBoxLayout(frame);layout.setContentsMargins(8,8,8,8)
     title=QLabel(str(data.get('title') or 'Criacao FORJA'));title.setTextFormat(Qt.TextFormat.PlainText);layout.addWidget(title)

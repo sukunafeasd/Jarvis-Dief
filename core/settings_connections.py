@@ -90,29 +90,31 @@ class ConnectionsPage(QWidget):
         hub.connections=QLabel('');hub.connections.setObjectName('settingsMeta');hub.connections.setWordWrap(True);outer.addWidget(hub.connections)
         toolbar=QHBoxLayout();toolbar.setSpacing(16)
         self.categories=QTabBar();self.categories.setExpanding(False);self.categories.setDrawBase(False)
-        for title in ('Contas','Plugins nativos','Skills'):self.categories.addTab(title)
+        for title in ('Ligações avançadas','Plugins nativos'):self.categories.addTab(title)
         self.categories.setAccessibleName('Categorias de conexões');toolbar.addWidget(self.categories)
-        self.search=QLineEdit();self.search.setPlaceholderText('Buscar serviço, plugin ou skill');self.search.setAccessibleName('Buscar conexão, plugin ou skill');self.search.setMinimumWidth(150)
+        self.search=QLineEdit();self.search.setPlaceholderText('Buscar plugin');self.search.setAccessibleName('Buscar plugin');self.search.setMinimumWidth(150)
         self.search.addAction(glyph('search'),QLineEdit.ActionPosition.LeadingPosition)
         toolbar.addWidget(self.search,1);outer.addLayout(toolbar);self.toolbar=toolbar
-        hub.connection_notice=QLabel();hub.connection_notice.setObjectName('connectionNotice');hub.connection_notice.setWordWrap(True);hub.connection_notice.setTextFormat(Qt.TextFormat.PlainText);outer.addWidget(hub.connection_notice)
+        if getattr(hub,'connection_notice',None) is None:
+            hub.connection_notice=QLabel();hub.connection_notice.setObjectName('connectionNotice');hub.connection_notice.setWordWrap(True);hub.connection_notice.setTextFormat(Qt.TextFormat.PlainText);outer.addWidget(hub.connection_notice)
         self.pages=QStackedWidget();outer.addWidget(self.pages,1);self.categories.currentChanged.connect(self.pages.setCurrentIndex)
         self.scrolls=[]
-        for index in range(3):
+        for index in range(2):
             scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setFrameShape(QFrame.Shape.NoFrame)
             body=QWidget();scroll.setWidget(body)
             layout=TileLayout(body)
             self.scrolls.append((scroll,body,layout));self.pages.addWidget(scroll)
         self.account_scroll,self.body,self.layout=self.scrolls[0]
         self.native_scroll,self.native_body,self.native_layout=self.scrolls[1]
-        self.skill_scroll,self.skills_body,self.skills_layout=self.scrolls[2]
-        self.skill_rows={};self.search.textChanged.connect(self.filter_rows)
+        self.search.textChanged.connect(self.filter_rows)
         hub.connection_buttons=[]
         self.section('Contas')
         from core.forge_settings import ForgeConnection
         self.forge_connection=ForgeConnection(hub);self.layout.addWidget(self.forge_connection)
         self.add('ai','IA Gemini','Conexão de voz e inteligência.',QStyle.StandardPixmap.SP_ComputerIcon,self.activate_ai,lambda:hub.open_page('ai'))
-        self.add('gmail','Gmail','Autorização Google · somente leitura',QStyle.StandardPixmap.SP_FileDialogDetailedView,
+        from core.settings_correio import EmailConnection
+        self.email_connection=EmailConnection(hub);self.layout.addWidget(self.email_connection)
+        self.add('gmail','Gmail pelo Google','Avançado, só leitura · exige credencial própria',QStyle.StandardPixmap.SP_FileDialogDetailedView,
                  lambda:self.activate('gmail'),lambda:self.show_gmail_editor())
         self.build_gmail_editor()
         self.add('whatsapp','WhatsApp Web','Sessão vinculada pelo código QR',QStyle.StandardPixmap.SP_MessageBoxInformation,
@@ -128,34 +130,18 @@ class ConnectionsPage(QWidget):
             button=QPushButton(text);button.clicked.connect(callback);links.addWidget(button)
         links.addStretch();self.layout.addLayout(links);self.layout.addStretch()
         self.native_layout.addStretch()
-        self.build_skills()
 
     def ensureWidgetVisible(self,widget):
         self.categories.setCurrentIndex(0);self.account_scroll.ensureWidgetVisible(widget)
 
-    def build_skills(self):
-        from core.skill_library import entries
-        translations={'brainstorming':'Explorar ideias','writing-plans':'Planejar etapas','systematic-debugging':'Investigar erros',
-            'verification-before-completion':'Verificar resultados','requesting-code-review':'Revisar código','test-driven-development':'Desenvolver com testes',
-            'frontend-design':'Design de interfaces','webapp-testing':'Testar interfaces web','mcp-builder':'Construir integrações MCP','skill-creator':'Criar skills',
-            'notion-knowledge-capture':'Notion · registrar conhecimento','notion-meeting-intelligence':'Notion · reuniões',
-            'notion-research-documentation':'Notion · pesquisa','notion-spec-to-implementation':'Notion · planejar implementação'}
-        for item in entries():
-            identifier=item['id'];title=translations.get(item['name'],item['name'])
-            row=ConnectionRow(identifier,title,item.get('origin','Equipe Dief'),QStyle.StandardPixmap.SP_FileDialogContentsView,
-                lambda checked=False,key=identifier:self.hub.open_skill(key))
-            row.set_state('available' if item['available'] else 'error','Origem: '+item.get('origin','Equipe Dief'),'Consultar')
-            row.status.setText('Ativa' if item['available'] else 'Integridade inválida');row.action.setEnabled(item['available'])
-            self.skills_layout.addWidget(row);self.skill_rows[identifier]=row
-        self.skills_layout.addStretch()
-
     def filter_rows(self):
         query=self.search.text().strip().casefold()
-        for row in [*self.rows.values(),*self.skill_rows.values()]:
+        for row in self.rows.values():
             row.setVisible(not query or query in (row.title.text()+' '+row.detail.text()).casefold())
         forge=self.forge_connection.row
         self.forge_connection.setVisible(not query or query in (forge.title.text()+' '+forge.detail.text()).casefold())
-        for layout in (self.layout,self.native_layout,self.skills_layout,self.plugins_layout):layout.invalidate()
+        mail=self.email_connection.row;self.email_connection.setVisible(not query or query in (mail.title.text()+' gmail '+mail.detail.text()).casefold())
+        for layout in (self.layout,self.native_layout,self.plugins_layout):layout.invalidate()
 
     def resizeEvent(self,event):
         self.toolbar.setDirection(QHBoxLayout.Direction.TopToBottom if self.width()<700 else QHBoxLayout.Direction.LeftToRight)
@@ -241,7 +227,7 @@ class ConnectionsPage(QWidget):
         account_keys={'ai','gmail','whatsapp'}|{'plugin:'+name for name in EXTERNAL}
         count=sum(state=='connected' and key in account_keys for key,state in self.states.items())
         available=sum(state in ('available','local','connected') and key not in account_keys for key,state in self.states.items())
-        hub.connections.setText(f'{count} contas confirmadas · {available} plugins disponíveis · {len(self.skill_rows)} skills')
+        hub.connections.setText(f'{count} contas confirmadas · {available} plugins disponíveis. Para ligar contas com um clique, use Conexões.')
         busy=bool(hub._connection_checks.get('gmail').get('busy'))
         for field in (hub.gmail_email,hub.gmail_client,hub.gmail_secret):field.setEnabled(not busy)
         for button in hub.connection_buttons:

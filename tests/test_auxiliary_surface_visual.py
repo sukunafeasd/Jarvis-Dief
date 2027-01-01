@@ -22,7 +22,7 @@ class AuxiliarySurfaceVisualTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await self.page.locator('body').evaluate('e=>getComputedStyle(e).backgroundColor'),'rgb(0, 0, 0)')
             self.assertEqual(await self.page.locator('.panel-title').evaluate('e=>getComputedStyle(e).color'),'rgb(198, 231, 255)')
             self.assertEqual(await self.page.locator('#forgePanel button').count(),0)
-            for selector in ('#forgePanel','.panel-title','#forgePrompt'):
+            for selector in ('#forgePanel','.panel-title'):
                 box=await self.page.locator(selector).bounding_box()
                 self.assertIsNotNone(box)
                 self.assertGreaterEqual(box['x'],0);self.assertGreaterEqual(box['y'],0)

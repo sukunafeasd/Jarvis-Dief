@@ -1,0 +1,20 @@
+/* Fixados: o texto flutua ao lado da peca, sem caixa. Uma sombra macia garante a leitura. */
+.fixos{position:absolute;inset:0;pointer-events:none;z-index:2;color:var(--text)}
+.fixo{position:absolute;left:0;top:0;transform-origin:50% 50%;will-change:transform;opacity:0;transition:opacity .45s ease;display:grid;grid-template-columns:45% 1fr;column-gap:1.3em;font-family:var(--font,"Chakra Petch",system-ui,sans-serif)}
+.fixo[data-on=sim]{opacity:1}.fixo[data-deita=""]{grid-template-columns:1fr;grid-template-rows:52% 1fr;text-align:left}
+.fixo .lugar{min-width:0;min-height:0}.fixo .dito{position:relative;min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:center;gap:.12em;padding:.2em .2em .2em 0}
+.fixo h3,.fixo strong,.fixo p,.fixo li{text-shadow:0 0 .5em var(--bg),0 0 1.1em var(--bg)}
+.fixo h3{margin:0;font-size:.92em;font-weight:600;line-height:1.3;color:color-mix(in srgb,var(--accent) 78%,var(--text));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fixo .numero{height:3.5em;flex:none}.fixo strong{font-size:1.16em;font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.fixo p{margin:0;font-size:.94em;line-height:1.35;color:color-mix(in srgb,var(--text) 78%,var(--accent));display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.fixo ul{list-style:none;margin:.45em 0 0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:.22em;font-size:.92em}.fixo li{display:flex;justify-content:space-between;gap:.8em;line-height:1.35;animation:chega .5s calc(var(--i)*70ms) both}.fixo li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fixo li em{font-style:normal;font-variant-numeric:tabular-nums;color:color-mix(in srgb,var(--accent) 65%,var(--text));flex:none}
+/* So o essencial quando a peca esta pequena. */
+.fixo[data-mini=sim] ul,.fixo[data-mini=sim] p{display:none}.fixo[data-mini=sim]{grid-template-columns:40% 1fr;column-gap:.9em}.fixo[data-mini=sim] .numero{height:3em}.fixo[data-mini=sim] strong{-webkit-line-clamp:2;font-size:1.05em}.fixo[data-mini=sim]:not(:has(.numero)) p{display:-webkit-box}
+.fixo[data-so=sim]{display:block}.fixo[data-so=sim] .lugar{position:absolute;inset:0}.fixo[data-so=sim] .dito{display:none}
+.fixo[data-tipo=frase] strong{-webkit-line-clamp:5;font-size:1.22em;line-height:1.3;text-wrap:balance}.fixo[data-tipo=lista] li:has(em) span{text-decoration:line-through;opacity:.6}
+@keyframes chega{from{opacity:0;transform:translateX(.8em)}}
+.fixo small{font-size:.8em;color:var(--warm,#ffb27a);margin-top:.3em}.fixo[data-velho=sim] strong,.fixo[data-velho=sim] p,.fixo[data-velho=sim] ul{opacity:.72}
+.fixo[data-tipo=note],.fixo[data-tipo=photo]{display:block}.fixo[data-tipo=note] .lugar,.fixo[data-tipo=photo] .lugar{position:absolute;inset:0}.fixo[data-tipo=note] .dito{position:absolute;inset:11% 8% 9%;justify-content:center}.fixo .nota{font-size:1.5em;line-height:1.35;-webkit-line-clamp:7;color:var(--text);text-wrap:pretty;white-space:pre-line}
+.fixo[data-tipo=photo] .dito{position:absolute;inset:5%;padding:0;align-items:center;justify-content:center;gap:.4em}.fixo[data-tipo=photo] img{max-width:100%;max-height:calc(100% - 1.9em);object-fit:contain;border-radius:3px;box-shadow:0 0 2.2em color-mix(in srgb,var(--accent) 30%,transparent)}
+[data-tom=claro] .fixo h3{color:color-mix(in srgb,var(--accent) 60%,var(--text))}
+@media(prefers-reduced-motion:reduce){.fixo li{animation:none}}

@@ -109,17 +109,17 @@ class LocalOpeningTests(unittest.TestCase):
         self.assertEqual(reduced.entrance['at'],1000)
         self.assertEqual(reduced.entrance['duration'],0)
 
-    def test_camera_waits_for_preparation_cover_to_leave(self):
+    def test_opening_starts_while_the_cover_fades(self):
         veil=OpeningVeil(self.window._scene_stage)
         self.window._opening_veil=veil
         veil.setGeometry(self.window._scene_stage.rect());veil.show()
         self.window._on_setup_done('synthetic-local-test','windows')
         self.window._ensure_space()
+        # A cena ja traz a propria semente de luz: esperar a cobertura sumir so atrasava.
         self.assertTrue(veil.released)
-        self.assertFalse(self.window._environment.started)
+        self.assertTrue(self.window._environment.started)
         QTest.qWait(350)
         self.assertFalse(veil.isVisible())
-        self.assertTrue(self.window._environment.started)
 
     def test_render_failure_cancels_cover_release_instead_of_exposing_fallback(self):
         veil=OpeningVeil(self.window._scene_stage)

@@ -76,25 +76,15 @@ class IntegratedRecovery(unittest.TestCase):
 
 
 class ContextInspectionFailure(unittest.IsolatedAsyncioTestCase):
-    async def test_inspection_failure_preserves_conversation_and_plans(self):
+    async def test_ordinary_talk_does_not_wait_for_an_inspection(self):
+        # Cada frase esperava uma leitura da janela e levava um relatorio junto. Agora a
+        # conversa segue direto, mesmo que a interface esteja com problema.
         from main import JarvisLive
-        from core.task_execution import LEDGER
-        for observation in (RuntimeError('fixture'), None):
-            owner=JarvisLive.__new__(JarvisLive)
-            owner.ui=SimpleNamespace(_win=SimpleNamespace(_spectro_controller=SimpleNamespace(active=True)),
-                control_interface=Mock(side_effect=observation) if isinstance(observation,Exception) else Mock(return_value=observation),write_log=Mock())
-            owner.session=SimpleNamespace(send_client_content=AsyncMock())
-            owner._application_context=ApplicationContext()
-            owner._application_context.remember_selection('tasks',{'id':'known'})
-            owner._protocol_voice_context=Mock(return_value={})
-            owner._protocol_voice_valid=Mock(side_effect=[True,True,False])
-            with patch.object(LEDGER,'context',return_value={'plans':[{'id':'existing'}]}):
-                self.assertTrue(await owner._route_protocol_user_once('o que acha disso?'))
-            message=owner.session.send_client_content.call_args.kwargs['turns']['parts'][0]['text']
-            payload=json.loads(message.splitlines()[1])['interpretation']
-            self.assertFalse(payload['application']['ok'])
-            self.assertEqual(payload['work']['plans'][0]['id'],'existing')
-            self.assertEqual(payload['conversation_state']['selections']['tasks']['id'],'known')
+        owner=JarvisLive.__new__(JarvisLive)
+        owner.ui=SimpleNamespace(_win=SimpleNamespace(_spectro_controller=SimpleNamespace(active=True)),control_interface=Mock(side_effect=RuntimeError('fixture')),write_log=Mock())
+        owner.session=SimpleNamespace(send_client_content=AsyncMock());owner._application_context=ApplicationContext()
+        self.assertFalse(await owner._route_protocol_user_once('o que acha disso?'))
+        owner.ui.control_interface.assert_not_called();owner.session.send_client_content.assert_not_awaited()
 
 
 if __name__=='__main__':unittest.main()

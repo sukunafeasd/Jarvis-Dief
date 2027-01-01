@@ -95,11 +95,23 @@ def transition_lock():
     return TRANSITION_LOCKS[loop]
 
 
+_CPU={'at':0.0,'value':None}
+
+
+def cpu_percent():
+    """Media de uma janela real; duas leituras coladas dariam 0% ou 100% falsos."""
+    now_at=time.monotonic()
+    if _CPU['value'] is not None and now_at-_CPU['at']<1:return _CPU['value']
+    value=psutil.cpu_percent(interval=.25 if _CPU['value'] is None or now_at-_CPU['at']>30 else None)
+    _CPU.update(at=time.monotonic(),value=value)
+    return value
+
+
 def telemetry():
     errors = []
     result = {}
     probes = {
-        'cpu_percent': lambda: psutil.cpu_percent(interval=None),
+        'cpu_percent': cpu_percent,
         'memory_percent': lambda: psutil.virtual_memory().percent,
         'disk_percent': lambda: psutil.disk_usage(Path.home().anchor).percent,
         'process_count': lambda: len(psutil.pids()),

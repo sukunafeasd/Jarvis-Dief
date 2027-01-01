@@ -14,19 +14,21 @@ LOCK=threading.RLock()
 def read(name):
     path=ROOT/('token_'+name+'.bin')
     with LOCK:
-        if ALLOW_LEGACY and ROOT==DEFAULT_ROOT and not path.exists():path=LEGACY_ROOT/path.name
+        if ALLOW_LEGACY and ROOT==DEFAULT_ROOT and not path.exists():
+            # Instalacoes ate 2.1.1 ligavam config/ a data/config por juncao.
+            path=next((found for found in (DATA_ROOT/'config'/path.name,LEGACY_ROOT/path.name) if found.exists()),path)
         if not path.exists():return {}
-        import win32crypt
+        from core.cofre import unseal
         data=path.read_bytes()
         if data.startswith(b'DPAPI1\n'):data=base64.b64decode(data.split(b'\n',1)[1].strip(),validate=True)
-        return json.loads(win32crypt.CryptUnprotectData(data,None,None,None,0)[1])
+        return json.loads(unseal(data))
 
 
 def write(name,value):
-    import win32crypt
+    from core.cofre import seal
     with LOCK:
         path=ROOT/('token_'+name+'.bin')
-        atomic_write(path,win32crypt.CryptProtectData(json.dumps(value).encode(),'Dief Jarvis '+name,None,None,None,0))
+        atomic_write(path,seal(json.dumps(value).encode(),'Dief Jarvis '+name))
 
 
 def remove(name):

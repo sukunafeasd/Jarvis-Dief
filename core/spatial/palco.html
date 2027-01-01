@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Jarvis</title>
+<link rel="icon" href="data:,">
+<script>
+// Cores do tema antes de qualquer outra coisa: a primeira pintura ja sai certa.
+(()=>{const q=new URLSearchParams(location.search),r=document.documentElement.style;if(q.get('so'))document.documentElement.dataset.solo=q.get('so');for(const [k,v] of [['bg','fundo'],['accent','luz'],['accent2','luz2'],['warm','quente'],['text','texto']])if(/^[0-9a-f]{6}$/i.test(q.get(v)||''))r.setProperty('--'+k,'#'+q.get(v));if(q.get('so')||q.get('manual')==='1')document.documentElement.dataset.semente='nao';})();
+</script>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg,#020a05)}
+/* Astral: a pagina flutua sobre o Windows. html e body precisam ser vazios, senao a tela fica preta. */
+html[data-solo],html[data-solo] body{background:transparent!important}
+/* Um vidro escuro e macio atras do holograma: ele continua legivel sobre uma janela branca. */
+html[data-solo=nucleo] body::before{content:'';position:fixed;inset:0;z-index:-1;background:radial-gradient(circle closest-side,color-mix(in srgb,var(--bg) 78%,transparent) 0,color-mix(in srgb,var(--bg) 62%,transparent) 44%,color-mix(in srgb,var(--bg) 22%,transparent) 70%,transparent 92%)}
+/* Semente: o holograma em repouso, so com CSS, enquanto a placa prepara o 3D. */
+#semente{position:fixed;inset:0;z-index:1;pointer-events:none;display:grid;place-items:center;transition:opacity 1.1s ease,transform 1.4s cubic-bezier(.2,.8,.2,1);--c:var(--accent,#00ff41)}
+#semente div{grid-area:1/1;border-radius:50%;width:var(--d);height:var(--d);will-change:transform}
+#semente .foco{--d:min(9vh,90px);background:radial-gradient(circle,#fff 0 4%,var(--c) 9%,color-mix(in srgb,var(--c) 40%,transparent) 26%,transparent 68%);animation:respirar 2.8s ease-in-out infinite}
+#semente .aura{--d:min(60vh,600px);background:radial-gradient(circle,color-mix(in srgb,var(--c) 20%,transparent),transparent 62%);animation:respirar 4.2s ease-in-out infinite reverse}
+#semente .aro{box-sizing:border-box;border:1px solid transparent;border-top-color:var(--c);border-right-color:color-mix(in srgb,var(--c) 45%,transparent);animation:girar var(--t) linear infinite}
+#semente .aro{--d:min(15vh,150px);--t:2.6s}
+@keyframes girar{to{transform:rotate(1turn)}}@keyframes respirar{50%{transform:scale(1.16)}}
+[data-vivo=sim] #semente{opacity:0;transform:scale(1.35)}[data-semente=nao] #semente{display:none}
+body[data-lado=sim] #semente{transform:translate(var(--sx,0px),var(--sy,0px))}body[data-lado=sim][data-vivo=sim] #semente{transform:translate(var(--sx,0px),var(--sy,0px)) scale(1.35)}
+@media(prefers-reduced-motion:reduce){#semente div{animation:none}}
+</style>
+<link rel="stylesheet" href="./palco/palco.css"><link rel="stylesheet" href="./palco/quadro.css"><link rel="stylesheet" href="./palco/fixos.css">
+<link rel="stylesheet" href="./palco/dia.css">
+<link rel="modulepreload" href="./vendor/package/build/three.module.js"><link rel="modulepreload" href="./vendor/package/build/three.core.js"><link rel="modulepreload" href="./palco/main.mjs"><link rel="modulepreload" href="./palco/dados.mjs">
+<script type="importmap">{"imports":{"three":"./vendor/package/build/three.module.js","three/addons/":"./vendor/package/examples/jsm/"}}</script>
+</head><body><main id="palco" aria-label="Jarvis"></main><div id="semente" aria-hidden="true"><div class="aura"></div><div class="foco"></div><div class="aro"></div></div><script type="module" src="./palco/ponte.mjs"></script></body></html>

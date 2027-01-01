@@ -122,9 +122,9 @@ def repair(python,application,progress,stop):
         import time
         until=time.monotonic()+180
         while process.poll() is None:
-            if stop.wait(.1) or time.monotonic()>until:close_tree(process);process.stdout.close();raise InterruptedError('Verificacao de integridade interrompida.')
+            if stop.wait(.1) or time.monotonic()>until:close_tree(process);process.stdout.close();raise InterruptedError('Verificação de integridade interrompida.')
         close_tree(process);output=process.stdout.read();process.stdout.close()
-        if process.returncode:raise RuntimeError('Nao foi possivel conferir a integridade das dependencias.')
+        if process.returncode:raise RuntimeError('Não foi possível conferir a integridade das dependências.')
         value=json.loads(output)
         if not isinstance(value,list) or not all(isinstance(name,str) for name in value):raise ValueError('Relatorio de integridade invalido.')
         return value
@@ -142,7 +142,7 @@ def repair(python,application,progress,stop):
             run([str(python),'-I','-m','pip','--isolated','install','--force-reinstall','--no-deps','--no-input',
                 '--disable-pip-version-check','--index-url','https://pypi.org/simple',
                 *(['--require-hashes'] if locked.exists() else []),'-r',str(requirements)],stop)
-        if inspect():raise RuntimeError('Dependencias ainda apresentam arquivos danificados.')
+        if inspect():raise RuntimeError('Dependências ainda apresentam arquivos danificados.')
     progress('Dependências','Pacotes e arquivos internos verificados','ok')
 
 

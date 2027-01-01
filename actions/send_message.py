@@ -34,7 +34,7 @@ def _get_os() -> str:
 
 def _require_pyautogui():
     if not _PYAUTOGUI:
-        raise RuntimeError("PyAutoGUI not installed. Run: pip install pyautogui")
+        raise RuntimeError(__import__('core.componentes', fromlist=['missing']).missing('controle do teclado'))
 
 
 def _paste_text(text: str) -> None:

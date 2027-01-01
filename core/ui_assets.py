@@ -2,7 +2,7 @@
 from functools import lru_cache
 from pathlib import Path
 from PyQt6.QtCore import Qt, QRectF, QByteArray
-from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap, QLinearGradient
+from PyQt6.QtGui import QColor, QIcon, QIconEngine, QPainter, QPixmap, QLinearGradient
 from PyQt6.QtSvg import QSvgRenderer
 
 ROOT = Path(__file__).resolve().parents[1] / 'resources' / 'ui-icons'
@@ -20,8 +20,17 @@ SERVICES = {
     'news': ('newspaper', '#b9c6ff'), 'files': ('folder', '#7bc5ff'),
 }
 
-@lru_cache(maxsize=160)
+class Symbol(QPixmap):
+    """Pixmap que lembra o desenho, para ser refeito quando o tema muda."""
+
+
 def symbol_pixmap(name, color='#75d9ff', size=24):
+    from core.themes import tint
+    pixmap = Symbol(_symbol_pixmap(name, tint(color), size)); pixmap.source = (name, color, size)
+    return pixmap
+
+@lru_cache(maxsize=320)
+def _symbol_pixmap(name, color, size):
     path = ROOT / (name + '.svg')
     if not path.is_file(): path = ROOT / 'plug.svg'
     renderer = QSvgRenderer(QByteArray(path.read_bytes()))
@@ -31,8 +40,25 @@ def symbol_pixmap(name, color='#75d9ff', size=24):
     p.fillRect(0, 0, size, size, QColor(color)); p.end()
     return pix
 
+class GlyphEngine(QIconEngine):
+    """Icone desenhado na hora, sempre na cor do tema ativo."""
+    def __init__(self, name, color):
+        super().__init__(); self.name, self.color = name, color
+    def _image(self, mode):
+        from core.themes import tint
+        return _symbol_pixmap(self.name, tint('#5d7a8b' if mode == QIcon.Mode.Disabled else self.color), 24)
+    def paint(self, painter, rect, mode, state):
+        painter.save(); painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        side = min(rect.width(), rect.height()); image = self._image(mode)
+        painter.drawPixmap(QRectF(rect.x()+(rect.width()-side)/2, rect.y()+(rect.height()-side)/2, side, side), image, QRectF(image.rect())); painter.restore()
+    def pixmap(self, size, mode, state):
+        out = QPixmap(size); out.fill(Qt.GlobalColor.transparent); p = QPainter(out); self.paint(p, out.rect(), mode, state); p.end(); return out
+    def clone(self): return GlyphEngine(self.name, self.color)
+
+
 def glyph(name, color='#85dfff'):
-    return QIcon(symbol_pixmap(name, color))
+    from core.themes import installed
+    return QIcon(GlyphEngine(name, color)) if installed() else QIcon(symbol_pixmap(name, color))
 
 @lru_cache(maxsize=96)
 def service_badge(identifier, size=54):

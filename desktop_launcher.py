@@ -1,4 +1,9 @@
-"""EXE inicial: prepara o Jarvis mesmo em Windows sem Python instalado."""
+"""EXE inicial: abre, instala, atualiza e repara o Jarvis.
+
+Nao exige administrador nem Python instalado. Com uma instalacao valida, abre
+sem consultar a rede. Toda decisao fica em core/entry_controller.py e o visual
+em core/entry_surface.py; aqui ficam os processos e a janela.
+"""
 import argparse
 import ctypes
 import json
@@ -11,25 +16,10 @@ import sys
 import threading
 import time
 import uuid
-from core.distribution import Installation, latest_release, prepare_dependencies
-from core.release_identity import VERSION
-
-
-def clean_child_environment():
-    from core.installer_process import environment
-    return environment()
-
-
-def recovery_message(installation):
-    try:
-        restored=installation.rollback()
-    except Exception as error:
-        from core.update_diagnostics import record_failure
-        record_failure(installation.root,'rollback',error)
-        return 'A recuperacao automatica nao foi concluida. Nao apague seus dados; consulte os registros na pasta logs.'
-    if restored:
-        return 'A versao anterior foi restaurada. Abra novamente; os registros estao na pasta logs.'
-    return 'Nao ha uma versao anterior disponivel para restaurar. Seus dados nao foram apagados; consulte a pasta logs.'
+from core.clean_env import sanitize
+from core.distribution import Installation, latest_release, prepare_dependencies, atomic_json, version, human_error_log
+from core.entry_controller import EntryController, bounded, child_environment, explain
+from core.release_identity import VERSION, CHANNEL, INSTALL_FOLDER
 
 
 def run_probe(python, application, progress, stop, env):
@@ -47,7 +37,7 @@ def run_probe(python, application, progress, stop, env):
     while process.poll() is None:
         if stop.wait(.1) or time.monotonic()>deadline:
             close_tree(process);reading.join(timeout=5);process.stdout.close()
-            raise RuntimeError('Verificacao interrompida ou sem resposta.')
+            raise RuntimeError('Verificação interrompida ou sem resposta.')
         while not events.empty():
             name,text,state=events.get_nowait()
             progress('Conexões' if name in {'Gmail','WhatsApp'} else name,text,state)
@@ -55,117 +45,37 @@ def run_probe(python, application, progress, stop, env):
     reading.join(timeout=5);process.stdout.close()
     while not events.empty():
         name,text,state=events.get_nowait();progress('Conexões' if name in {'Gmail','WhatsApp'} else name,text,state)
-    if process.returncode: raise RuntimeError('O ambiente nao passou na verificacao. Tente novamente.')
+    if process.returncode: raise RuntimeError('O ambiente não passou na verificação. Tente novamente.')
 
 
 def install_launcher(root,shortcut_folder=None):
+    """Copia o EXE para a instalacao e cria atalhos; o atalho nunca e fatal."""
     if not getattr(sys,'frozen',False): return
-    destination=root/'DIEF JARVIS.exe'
+    root=Path(root);destination=root/'DIEF JARVIS.exe'
     if not destination.exists():
         temporary=root/('launcher-initial-'+uuid.uuid4().hex+'.tmp')
         try:
-            shutil.copy2(sys.executable,temporary)
+            shutil.copyfile(sys.executable,temporary)
             os.replace(temporary,destination)
         finally:temporary.unlink(missing_ok=True)
-    shortcut=(Path(shortcut_folder) if shortcut_folder else root)/'DIEF JARVIS.lnk'
-    if shortcut_folder:Path(shortcut_folder).mkdir(parents=True,exist_ok=True)
-    # This helper receives paths as arguments; it never interpolates them as commands.
-    import base64
-    values=[str(shortcut),str(destination),str(root),str(root/'data/config/dief-jarvis.ico')]
-    assignments=';'.join('$p'+str(i)+'=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("'+base64.b64encode(value.encode()).decode()+'"))' for i,value in enumerate(values))
-    script=assignments+';$w=New-Object -ComObject WScript.Shell;'+('' if shortcut_folder else "$p0=[IO.Path]::Combine($w.SpecialFolders('Desktop'),'DIEF JARVIS.lnk');")+' $s=$w.CreateShortcut($p0); $s.TargetPath=$p1; $s.WorkingDirectory=$p2; $s.IconLocation=$p3; $s.Save()'
-    subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-EncodedCommand',base64.b64encode(script.encode('utf-16le')).decode()],
-        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),check=True,capture_output=True)
-
-
-def bounded_release(fetch,stop,timeout=4):
-    """An established installation need not wait for a stalled release server."""
-    result=queue.Queue(maxsize=1)
-    def query():
-        try:result.put((True,fetch()))
-        except Exception as error:result.put((False,error))
-    threading.Thread(target=query,daemon=True,name='ReleaseLookup').start()
-    deadline=time.monotonic()+timeout
-    while True:
-        if stop.is_set():raise InterruptedError('Consulta cancelada.')
-        remaining=deadline-time.monotonic()
-        if remaining<=0:raise TimeoutError('Consulta de atualizacao demorou; usando instalacao atual.')
-        try:ok,value=result.get(timeout=min(.1,remaining))
-        except queue.Empty:continue
-        if not ok:raise value
-        return value
-
-
-def prepare(root, progress, stop, fetch=latest_release,shortcut_folder=None,approve_update=None):
-    if os.name=='nt' and getattr(sys,'frozen',False):ctypes.windll.kernel32.SetDllDirectoryW(None)
-    installation=Installation(root);state=installation.state()
-    progress('Atualizações','Verificando a ultima versao','working')
+    marker=root/'shortcuts.json'
+    if shortcut_folder is None and marker.exists():return
+    from core import shell_link
+    from core.app_identity import APP_ID
+    icon=root/'dief-jarvis.ico'
+    source=Path(__file__).resolve().parent/'config/dief-jarvis.ico'
     try:
-        release=bounded_release(fetch,stop) if fetch is latest_release and state.get('current') and not state.get('pending') else fetch()
-    except InterruptedError:raise
-    except Exception as error:
-        from core.update_diagnostics import record_failure
-        record_failure(root,'lookup',error,state.get('current'))
-        if not state.get('current'): raise RuntimeError('Nao foi possivel obter a versao oficial. Verifique a internet e tente novamente.')
-        progress('Atualizações','Nao foi possivel verificar. Versao instalada preservada','warning')
-        release=None
-    if release:
-        from core.update_status import release_status
-        status,message=release_status(state,release)
-        progress('Atualizações',message,'warning' if status=='rejected' else 'working' if status in {'available','first_install'} else 'ok')
-        should_install=status in {'available','first_install'}
-        if status in {'available','rejected'} and approve_update is not None:
-            offered={**release,'retry_rejected':True} if status=='rejected' else release
-            should_install=approve_update(offered)
-            if stop.is_set():raise InterruptedError('Atualizacao cancelada.')
-            if not should_install:
-                progress('Atualizações','Atualizacao adiada. Versao atual preservada','warning')
-        if not should_install:
-            application=installation.application(state['current'])
-            if status=='current' and state['current']==release['version']:
-                try:
-                    installation.ensure_launcher(release,progress,stop)
-                except InterruptedError:
-                    raise
-                except Exception as error:
-                    from core.update_diagnostics import record_failure
-                    record_failure(root,'launcher_repair',error,current=state['current'],target=release['version'])
-                    progress('Atualizações','Reparo do inicializador adiado. Versao atual preservada','warning')
-        else:
-            try:
-                if status=='rejected':
-                    application=installation.install(release,progress,stop,retry_rejected=True)
-                else:
-                    application=installation.install(release,progress,stop)
-            except InterruptedError:raise
-            except Exception as error:
-                state=installation.state()
-                from core.update_diagnostics import record_failure
-                record_failure(root,'install',error,state.get('current'),release['version'])
-                if not state.get('current'):raise
-                application=installation.application(state['current'])
-                progress('Atualizações','Atualizacao nao concluida. Versao anterior preservada','warning')
-            else:
-                progress('Atualizações','Versao '+installation.state()['current']+' preparada para verificacao','ok')
-    else: application=installation.application(state['current'])
+        if source.is_file() and not icon.exists():shutil.copyfile(source,icon)
+    except OSError:pass
+    created=[]
     try:
-        python=installation.prepare_python(stop)
-        prepare_dependencies(python,application,progress,stop)
-        env=clean_child_environment();env['DIEF_MANAGED_ROOT']=str(root)
-        env['PLAYWRIGHT_BROWSERS_PATH']=str(root/'browsers')
-        run_probe(python,application,progress,stop,env)
-    except Exception:
-        if installation.state().get('pending') and installation.rollback():
-            application=installation.application(installation.state()['current'])
-            progress('Atualizações','Restaurando a versao anterior','warning')
-            python=installation.prepare_python(stop)
-            prepare_dependencies(python,application,progress,stop)
-            env=clean_child_environment();env['DIEF_MANAGED_ROOT']=str(root)
-            env['PLAYWRIGHT_BROWSERS_PATH']=str(root/'browsers')
-            run_probe(python,application,progress,stop,env)
-        else: raise
-    install_launcher(root,shortcut_folder)
-    return installation,python,application,env
+        folders=[Path(shortcut_folder)] if shortcut_folder else [shell_link.known_folder(shell_link.DESKTOP),shell_link.known_folder(shell_link.PROGRAMS)]
+        for folder in folders:
+            shell_link.create(folder/(INSTALL_FOLDER+'.lnk'),destination,root,icon if icon.exists() else destination,'Abrir o DIEF JARVIS',APP_ID)
+            created.append(str(folder))
+    except (OSError,AttributeError):pass
+    # Recriar um atalho que a pessoa apagou seria insistente: cria uma vez.
+    if shortcut_folder is None and created:atomic_json(marker,{'created':True})
 
 
 def local_release(artifacts):
@@ -176,9 +86,9 @@ def local_release(artifacts):
     The release manifest is still signature- and hash-verified; arbitrary
     folders are never treated as application updates.
     """
-    from core.distribution import verified_manifest
+    from core.distribution import with_urls
     artifacts=Path(artifacts).resolve()
-    body=verified_manifest(json.loads((artifacts/'release.json').read_text(encoding='utf-8')))
+    body=with_urls(json.loads((artifacts/'release.json').read_text(encoding='utf-8')))
     for key in ('application','runtime','launcher'):
         item=body[key];source=(artifacts/item['name']).resolve()
         if source.parent!=artifacts or not source.is_file():
@@ -187,9 +97,17 @@ def local_release(artifacts):
             raise ValueError('Tamanho do artefato local divergente.')
         import hashlib
         if hashlib.sha256(source.read_bytes()).hexdigest()!=item['sha256']:
-            raise ValueError('Integridade do artefato local nao confirmada.')
+            raise ValueError('Integridade do artefato local não confirmada.')
         item['local_path']=str(source)
     return body
+
+
+def packages_beside():
+    """Pasta do EXE, quando ela traz release.json assinado e os tres pacotes."""
+    if not getattr(sys,'frozen',False):return None
+    folder=Path(sys.executable).resolve().parent
+    # A assinatura e os hashes sao conferidos em local_release, na hora de usar.
+    return folder if (folder/'release.json').is_file() and list(folder.glob('*-application.zip')) else None
 
 
 def local_download(item,target,progress,stop):
@@ -200,176 +118,520 @@ def local_download(item,target,progress,stop):
     try:
         with source.open('rb') as incoming,Path(target).open('xb') as output:
             while chunk:=incoming.read(256*1024):
-                if stop.is_set():raise InterruptedError('Instalacao cancelada.')
+                if stop.is_set():raise InterruptedError('Instalação cancelada.')
                 written+=len(chunk);digest.update(chunk);output.write(chunk)
                 progress(f'Copiando {written*100//item["size"]}%')
         if written!=item['size'] or digest.hexdigest()!=item['sha256']:
-            raise ValueError('Integridade da copia local nao confirmada.')
+            raise ValueError('Integridade da copia local não confirmada.')
     except Exception:
         Path(target).unlink(missing_ok=True)
         raise
 
 
-def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--root',type=Path)
-    parser.add_argument('--prepare-only',action='store_true');parser.add_argument('--validate-artifacts',type=Path)
-    parser.add_argument('--local-artifacts',type=Path)
-    parser.add_argument('--update-version')
-    parser.add_argument('--launcher-probe')
-    args=parser.parse_args()
+class Reporter:
+    """Leva o andamento do trabalho para a janela, com numeros reais."""
+    def __init__(self,events):self.events=events;self.last=0
+    def __call__(self,name,text,state):self.events.put(('progress',name,text,state))
+    def transfer(self,done,total,resumed=False):
+        now=time.monotonic()
+        if now-self.last>.08 or done>=total:self.last=now;self.events.put(('transfer',done,total,resumed))
+    def steps(self,done,total,name):self.events.put(('steps',done,total,name))
+    def download(self,done,total,names):self.events.put(('download',done,total,names))
+
+
+class Entry:
+    def __init__(self,root,args):
+        self.root=root;self.args=args;self.stop=threading.Event();self.events=queue.Queue()
+        self.progress=Reporter(self.events);self.window=None;self.surface=None
+        self.started=time.monotonic();self.closed=False;self.process=None;self.result=1
+        self.shortcuts=None;self.release=None;self.task=0;self.opened=False;self.light=bool(args.light)
+        self.controller=self._controller();self.requested=args.update_version
+
+    def _controller(self):
+        fetch=latest_release
+        if self.args.local_artifacts or self.args.validate_artifacts:
+            artifacts=self.args.local_artifacts or self.args.validate_artifacts
+            fetch=lambda:local_release(artifacts)
+            import core.distribution as distribution
+            distribution.download=local_download
+            if self.args.validate_artifacts:self.shortcuts=self.root/'test-desktop'
+        elif beside:=packages_beside():
+            # Pacotes assinados na mesma pasta do instalador: dispensam a rede.
+            fetch=lambda:local_release(beside)
+            import core.distribution as distribution
+            remote=distribution.download
+            distribution.download=lambda item,*rest:local_download(item,*rest) if item.get('local_path') else remote(item,*rest)
+        return EntryController(self.root,self.progress,self.stop,fetch=fetch,
+            **({'fetch_version':lambda number:fetch()} if fetch is not latest_release else {}))
+
+    # -- janela -----------------------------------------------------------
+    def build(self):
+        import tkinter as tk
+        from core.app_identity import brand_tk_window
+        from core.entry_surface import EntrySurface,saved_theme
+        # Relogio de um milissegundo so enquanto a janela existe: a animacao anda sem trancos.
+        try:ctypes.windll.winmm.timeBeginPeriod(1);self.fine_clock=True
+        except (AttributeError,OSError):self.fine_clock=False
+        sys.setswitchinterval(.001)
+        try:ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        except (AttributeError,OSError):pass
+        self.window=window=tk.Tk();window.withdraw();window.title('DIEF JARVIS');brand_tk_window(window)
+        window.configure(bg='#020603');window.overrideredirect(True)
+        from core.startup import visual_motion_reduced
+        self.surface=surface=EntrySurface(window,reduced=visual_motion_reduced(self.root),version=VERSION,theme=saved_theme(self.root))
+        x=max(0,(window.winfo_screenwidth()-surface.width)//2);y=max(0,(window.winfo_screenheight()-surface.height)//2)
+        window.geometry(f'{surface.width}x{surface.height}+{x}+{y}')
+        surface.on_close=self.close;window.bind('<Escape>',lambda _:self.close());window.protocol('WM_DELETE_WINDOW',self.close)
+        surface.set_versions(channel=CHANNEL)
+        window.deiconify();window.lift()
+        try:
+            window.update_idletasks()
+            show_in_taskbar(window)
+        except Exception:pass
+        window.focus_force()
+
+    def close(self):
+        """Fechar durante o preparo cancela o trabalho; depois de aberto, so a janela."""
+        if self.closed:return
+        self.closed=True;self.stop.set()
+        if self.window:self.window.destroy();self.window=None
+
+    def run(self):
+        self.build()
+        self.work(lambda:self.events.put(('plan',self.controller.plan(self.requested))))
+        self.tick();self.window.mainloop()
+        if self.fine_clock:ctypes.windll.winmm.timeEndPeriod(1)
+        return self.result
+
+    def work(self,function,stage='lookup'):
+        """Uma tarefa por vez; eventos de uma tarefa abandonada sao ignorados."""
+        self.task+=1;current=self.task
+        def body():
+            try:function()
+            except InterruptedError:
+                if not self.closed:self.events.put(('failed',current,InterruptedError('Etapa interrompida.'),stage))
+            except Exception as error:self.events.put(('failed',current,error,stage))
+        threading.Thread(target=body,daemon=True,name='EntryWork').start()
+
+    def tick(self):
+        if self.closed or not self.window:return
+        # Primeiro desenha: a tela responde mesmo com muitos eventos na fila.
+        self.surface.animate(time.monotonic()-self.started)
+        for _ in range(60):
+            try:event=self.events.get_nowait()
+            except queue.Empty:break
+            getattr(self,'on_'+event[0])(*event[1:])
+            if self.closed or not self.window:return
+        self.window.after(12 if not self.surface.motion_reduced else 80,self.tick)
+
+    # -- andamento --------------------------------------------------------
+    def on_progress(self,name,text,state):
+        if state=='ok' and name in ('Dependências','Arquivos'):self.surface.clear_progress()
+        elif name=='Dependências' and state=='working' and self.surface._fraction==0:self.surface.set_progress(None)
+        self.surface.report(name,text,state)
+    def on_transfer(self,done,total,resumed):self.surface.set_transfer(done,total,resumed)
+    def on_steps(self,done,total,name):
+        self.surface.set_progress(min(1,done/total) if total else None,f'{min(done,total)} de {total} componentes · {name}' if total else name)
+
+    def on_download(self,done,total,names):
+        from core.entry_surface import human_size
+        friendly={'pyqt6-webengine-qt6':'cena 3D','pyqt6-qt6':'interface','numpy':'cálculo','pillow':'imagens','pywin32':'controle do Windows','cryptography':'proteção de dados','google-genai':'conversa com a IA'}
+        now=' e '.join(dict.fromkeys(friendly.get(name,name) for name in names))
+        self.surface.set_progress(min(1,done/max(1,total)),f'{human_size(done)} de {human_size(total)}'+(' · '+now if now else ''))
+
+    def on_release(self,release):
+        self.release=release
+        self.surface.set_versions(available=release['version'],size=self.download_size(release))
+
+    def download_size(self,release):
+        from core.entry_surface import human_size
+        installation=self.controller.installation;state=installation.state();total=0
+        for key in ('application','runtime','launcher'):
+            item=release[key];path=installation.packages/(item['sha256']+('.exe' if key=='launcher' else '.zip'))
+            if path.exists() or key=='runtime' and state.get('runtime_sha256')==item['sha256']:continue
+            if key=='launcher' and (not getattr(sys,'frozen',False) or os.path.getsize(sys.executable)==item['size']):continue
+            total+=item['size']
+        return human_size(total) if total else 'Já baixado'
+
+    # -- decisoes ---------------------------------------------------------
+    def on_plan(self,plan):
+        s=self.surface;report=plan.report
+        s.set_versions(current=report.get('current') or 'Nenhuma')
+        for note in report.get('notes',()):s.set_hint(note,'warning')
+        # Instalado, o nucleo aparece vivo; novo, ele nasce durante a instalacao.
+        s.ignite(0 if plan.action=='install' else 1)
+        if plan.action=='open':return self.open()
+        s.set_title({'install':'Instalar o Jarvis','repair':'Reparar o Jarvis','update':'Atualizar o Jarvis','unlock':'Liberar acesso','unavailable':'Atualização não aplicada'}[plan.action])
+        s.set_stage(plan.title,plan.detail,'warning' if plan.action in ('repair','unlock','unavailable') else 'working')
+        if plan.release:self.on_release(plan.release)
+        automatic=self.args.prepare_only or self.args.validate_artifacts
+        if plan.action=='install':
+            s.set_caption('Aguardando sua escolha')
+            if automatic:return self.install()
+            s.set_actions([('Instalar',self.install,'primary'),('Agora não',self.close,'secondary')])
+            # Preenche versao e tamanho sem segurar o botao Instalar.
+            def look():
+                try:self.events.put(('release',self.controller.lookup()))
+                except Exception as error:self.events.put(('lookup_note',error))
+            threading.Thread(target=look,daemon=True).start()
+        elif plan.action=='repair':
+            if automatic:return self.repair()
+            actions=[('Reparar',self.repair,'primary')]
+            if report.get('previous'):actions.append(('Voltar para '+report['previous'],self.go_back,'secondary'))
+            s.set_actions([*actions,('Ver registros',self.logs,'secondary')])
+        elif plan.action=='update':
+            if self.requested==plan.release['version'] or automatic:return self.update(plan.release)
+            s.set_actions([('Atualizar e abrir',lambda:self.update(plan.release),'primary'),('Abrir a '+report['current'],self.open,'secondary')])
+        elif plan.action=='unavailable':
+            if automatic:return self.open()
+            s.set_caption('Versão atual preservada')
+            s.set_actions([('Abrir a '+report['current'],self.open,'primary'),('Tentar novamente',self.again,'secondary'),('Ver registros',self.logs,'secondary')])
+        elif plan.action=='unlock':
+            s.set_actions([('Liberar acesso',self.unlock,'primary'),('Agora não',self.close,'secondary')])
+
+    def again(self):
+        self.begin('Procurando a versão nova','Consultando');self.work(lambda:self.events.put(('plan',self.controller.plan(self.requested))))
+
+    def on_lookup_note(self,error):
+        title,text=explain(error);self.controller.record('lookup',error)
+        self.surface.set_hint(title+'. '+text,'warning')
+
+    def begin(self,title,caption='Trabalhando'):
+        self.surface.set_actions([]);self.surface.set_title(title);self.surface.set_caption(caption);self.surface.set_hint('')
+
+    def install(self):
+        self.begin('Instalando o Jarvis');self.surface.set_hint('Primeiro chega o essencial para abrir. As outras ferramentas terminam de chegar com o Jarvis já aberto.')
+        def body():
+            self.events.put(('release',self.controller.first_install()));self._prepare(True)
+        self.work(body,'install')
+
+    def update(self,release):
+        self.begin('Atualizando o Jarvis');self.surface.ignite(0);self.surface.set_hint('A versão anterior fica guardada até a nova abrir.')
+        def body():
+            try:self.controller.update(release,retry=True)      # sempre um pedido da pessoa
+            except InterruptedError:raise
+            except Exception as error:
+                self.controller.record('install',error,self.controller.installation.state().get('current'),release['version'])
+                self.events.put(('hint','Atualização não aplicada: '+explain(error,'install')[0].lower()+'. Abrindo a versão atual.','warning'))
+            self.requested=None;self._prepare(False)
+        self.work(body,'install')
+
+    def on_hint(self,text,tone):self.surface.set_hint(text,tone)
+
+    def repair(self):
+        self.begin('Reparando o Jarvis');self.surface.set_hint('Contas, memória e preferências não são alteradas.')
+        def body():
+            self.controller.repair();self._prepare(True)
+        self.work(body,'repair')
+
+    def go_back(self):
+        self.begin('Voltando à versão anterior')
+        def body():
+            if not self.controller.installation.rollback():raise RuntimeError('Não há uma versão anterior completa neste computador.')
+            self._prepare(True)
+        self.work(body,'rollback')
+
+    def unlock(self):
+        self.begin('Liberando acesso','Confirme no Windows')
+        def body():
+            from core.access_repair import request_elevated,current_sid
+            if not request_elevated(self.root,current_sid()):raise RuntimeError('A confirmação do Windows foi recusada ou não terminou. Nada foi alterado.')
+            self.controller=self._controller()
+            self.events.put(('plan',self.controller.plan(self.requested)))
+        self.work(body,'access')
+
+    def open(self):
+        self.begin('Abrindo o Jarvis','Iniciando')
+        self.surface.set_step('version','ok');self.work(lambda:self._prepare(False),'components')
+
+    def _prepare(self,force):
+        def probe(python,application):
+            run_probe(python,application,self.progress,self.stop,child_environment(self.root,application))
+        try:python,application=self.controller.prepare(probe,force)
+        except InterruptedError:raise
+        except Exception as error:
+            if not self.controller.installation.state().get('pending'):raise
+            self.controller.record('prepare',error,None,self.controller.installation.state().get('current'))
+            if self.controller.failed_to_open()!='restored':raise
+            self.progress('Atualizações','Versão nova não passou na verificação. Anterior restaurada','warning')
+            python,application=self.controller.prepare(probe,True)
+        install_launcher(self.root,self.shortcuts)
+        self.events.put(('ready',python,application))
+
+    # -- abertura ---------------------------------------------------------
+    def on_ready(self,python,application):
+        s=self.surface
+        for key in ('version','components','files','checks'):
+            if s.states[key]!='warning':s.set_step(key,'ok')
+        s.set_versions(current=self.controller.installation.state()['current'])
+        if self.args.prepare_only:self.result=0;return self.close()
+        s.set_step('open','working');s.set_title('Abrindo o Jarvis');s.set_caption('Iniciando')
+        s.set_stage('Abrindo o painel','Carregando a interface e o núcleo holográfico.');s.set_progress(None)
+        self.launch(python,application)
+
+    def launch(self,python,application):
+        from core.installer_process import spawn
+        from core.single_instance import record_running
+        sessions=self.root/'sessions';sessions.mkdir(exist_ok=True)
+        self.ready_file=sessions/(uuid.uuid4().hex+'.ready');self.update_request=self.ready_file.with_suffix('.update-request.json')
+        env=child_environment(self.root,application)
+        env['DIEF_READY_FILE']=str(self.ready_file);env['DIEF_UPDATE_REQUEST']=str(self.update_request)
+        env['DIEF_LAUNCHER_VERSION']=VERSION
+        if self.args.validate_artifacts:env['DIEF_VALIDATION']='1'
+        if self.light:env['DIEF_SAFE_GRAPHICS']='1'
+        logs=self.root/'logs';logs.mkdir(exist_ok=True);log=logs/'application.log'
+        try:
+            if log.exists() and log.stat().st_size>2*1024*1024:os.replace(log,logs/'application.previous.log')
+        except OSError:pass
+        self.controller.mark_starting();self.application=application
+        with log.open('ab') as stream:
+            stream.write(('\n--- '+time.strftime('%Y-%m-%d %H:%M:%S')+' versão '+application.name+'\n').encode())
+            stream.flush()
+            self.process=spawn([str(python),str(application/'main.py')],cwd=application,env=env,stdin=subprocess.DEVNULL,stdout=stream,stderr=stream,
+                creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        record_running(self.root,self.process.pid)
+        self.launch_time=time.monotonic();self.watch()
+
+    def watch(self):
+        if self.closed or not self.window:return
+        from core.installer_process import close_tree,detach_tree
+        elapsed=time.monotonic()-self.launch_time
+        if self.ready_file.exists() and self.process.poll() is None:
+            detach_tree(self.process);self.ready_file.unlink(missing_ok=True)
+            self.controller.mark_healthy(self.application);self.opened=True
+            atomic_json(self.root/'logs/last-start.json',{'version':self.application.name,'launcher':VERSION,
+                'total_seconds':round(time.monotonic()-self.started,2),'application_seconds':round(elapsed,2),'time':time.time()})
+            self.surface.set_step('open','ok');self.surface.set_stage('Jarvis aberto','','ok');self.surface.set_progress(1)
+            return self.window.after(450,self.finish_entry)
+        if self.process.poll() is not None or elapsed>150:
+            code=self.process.poll();close_tree(self.process)
+            return self.not_opened('fechou durante a abertura' if code is not None else 'não respondeu em 150 segundos',code)
+        if elapsed>25:self.surface.set_stage('Abrindo o painel','Está demorando mais que o normal. Na primeira vez, o antivírus pode examinar os componentes.')
+        self.window.after(120,self.watch)
+
+    def finish_entry(self):
+        if self.window:self.window.destroy();self.window=None
+        self.closed=True;self.result=0
+
+    def not_opened(self,reason,code=None):
+        outcome=self.controller.failed_to_open();s=self.surface;s.clear_progress()
+        current=self.controller.installation.state().get('current')
+        s.set_step('open','error');s.set_title('O Jarvis não abriu');s.set_caption('Abertura interrompida')
+        detail='O aplicativo '+reason+'.'+(' '+last_fault(self.root) if last_fault(self.root) else '')
+        if outcome=='restored':
+            s.set_versions(current=current)
+            s.set_stage('Versão '+current+' restaurada',detail+' A anterior está pronta para abrir.','warning')
+        else:s.set_stage('Abertura não concluída',detail,'error')
+        previous=self.controller.installation.state().get('previous')
+        actions=[('Abrir novamente',self.open,'primary')]
+        if self.crashed_natively(code):
+            s.set_hint('A falha ocorreu no componente gráfico. O modo leve abre sem a cena 3D e mantém todas as funções.','warning')
+            actions=[('Abrir em modo leve',self.open_light,'primary'),('Abrir novamente',self.open,'secondary')]
+        actions.append(('Reparar',self.repair,'secondary'))
+        if outcome!='restored' and previous:actions.append(('Voltar para '+previous,self.go_back,'secondary'))
+        s.set_actions([*actions,('Ver registros',self.logs,'secondary')])
+        if self.args.validate_artifacts:self.close()
+
+    @staticmethod
+    def crashed_natively(code):
+        """Codigos NTSTATUS de queda nativa; um erro Python encerra com 1."""
+        return code is not None and (code&0xFFFFFFFF)>=0xC0000000
+
+    def open_light(self):
+        self.light=True;self.open()
+
+    def on_failed(self,task,error,stage):
+        if task!=self.task:return
+        state=self.controller.installation.state()
+        self.controller.record(stage,error,state.get('current'),(self.release or {}).get('version'))
+        title,text=explain(error,stage);s=self.surface;s.clear_progress()
+        s.set_versions(current=state.get('current') or 'Nenhuma')
+        if s.active:s.set_step(s.active,'error')
+        s.set_stage(title,text,'error');s.set_caption('Interrompido')
+        retry={'install':self.install if not state.get('current') else self.open,'repair':self.repair,'access':self.unlock,'rollback':self.go_back}.get(stage,self.open if state.get('current') else self.install)
+        actions=[('Tentar novamente',retry,'primary')]
+        if state.get('current') and stage!='repair':actions.append(('Reparar',self.repair,'secondary'))
+        if state.get('current') and state.get('previous') and stage!='rollback':actions.append(('Voltar para '+state['previous'],self.go_back,'secondary'))
+        s.set_actions([*actions,('Ver registros',self.logs,'secondary')])
+        if self.args.prepare_only or self.args.validate_artifacts:
+            human_error_log(self.root,title,text);self.close()
+
+    def logs(self):
+        folder=self.root/'logs';folder.mkdir(exist_ok=True)
+        try:os.startfile(str(folder))
+        except (AttributeError,OSError):self.surface.set_hint('Registros em '+str(folder))
+
+    # -- depois de aberto -------------------------------------------------
+    def supervise(self):
+        """Espera o Jarvis fechar. Devolve 'closed', 'crashed' ou a versao pedida."""
+        stop=threading.Event();work=threading.Thread(target=self.controller.finish,args=(self.application,stop),daemon=True,name='Componentes');work.start()
+        code=self.process.wait()
+        # Fechar interrompe o download; o que ja chegou fica guardado para a proxima vez.
+        stop.set();work.join(20)
+        if self.args.validate_artifacts:
+            release=local_release(self.args.validate_artifacts)
+            atomic_json(self.root/'validation.json',{'version':self.application.name,'installer_opened':True,'application_opened':code==0,'exit_code':code,
+                'artifacts':{key:release[key]['sha256'] for key in ('application','runtime','launcher')}})
+        requested=None
+        try:requested=json.loads(self.update_request.read_text(encoding='utf-8'))['version'];version(requested)
+        except (OSError,ValueError,KeyError,TypeError):requested=None
+        finally:self.update_request.unlink(missing_ok=True)
+        if requested and version(requested)>version(self.controller.installation.state()['current']):return requested
+        return 'crashed' if code else 'closed'
+
+
+def last_fault(root):
+    """Tipo do ultimo erro registrado pelo aplicativo, sem mensagens pessoais."""
+    try:
+        path=Path(root)/'logs/application.log'
+        with path.open('rb') as stream:
+            stream.seek(max(0,path.stat().st_size-6000));text=stream.read().decode('utf-8',errors='replace')
+    except OSError:return ''
+    text=text.rsplit('\n--- ',1)[-1]
+    import re
+    found=re.findall(r'(?m)^([A-Za-z_.]*(?:Error|Exception|Interrupt))\b',text)
+    return 'Erro registrado: '+found[-1]+'.' if found else ''
+
+
+def show_in_taskbar(window):
+    """Janela sem moldura continua visivel na barra de tarefas e no Alt+Tab."""
+    if os.name!='nt':return
+    user=ctypes.windll.user32
+    user.GetParent.restype=ctypes.c_void_p
+    handle=ctypes.c_void_p(user.GetParent(ctypes.c_void_p(window.winfo_id())))
+    style=user.GetWindowLongW(handle,-20)
+    user.SetWindowLongW(handle,-20,(style&~0x80)|0x40000)
+    corner=ctypes.c_int(2)
+    try:ctypes.windll.dwmapi.DwmSetWindowAttribute(handle,33,ctypes.byref(corner),4)
+    except (AttributeError,OSError):pass
+    window.withdraw();window.after(10,window.deiconify)
+
+
+def already_open(root):
+    """Abrir de novo mostra a sessao existente ou explica por que nao pode."""
+    from core.single_instance import request_window,stop_unresponsive
+    if request_window(root):return None
+    import tkinter as tk
+    from core.app_identity import brand_tk_window
+    from core.entry_surface import EntrySurface
+    window=tk.Tk();window.title('DIEF JARVIS');brand_tk_window(window);window.overrideredirect(True)
+    surface=EntrySurface(window,reduced=True,version=VERSION)
+    window.geometry(f'{surface.width}x{surface.height}+{max(0,(window.winfo_screenwidth()-surface.width)//2)}+{max(0,(window.winfo_screenheight()-surface.height)//2)}')
+    result={}
+    def restart():
+        if stop_unresponsive(root):result['retry']=True;window.destroy()
+        else:surface.set_stage('Não foi possível encerrar a sessão','Feche o Jarvis pelo Gerenciador de Tarefas e abra novamente.','error')
+    surface.on_close=window.destroy;window.bind('<Escape>',lambda _:window.destroy())
+    surface.set_title('O Jarvis já está em execução');surface.set_step('open','warning')
+    surface.set_stage('A janela aberta não respondeu','Ela pode estar iniciando ou travada. Encerrar perde apenas o que ainda não foi salvo.','warning')
+    surface.set_actions([('Aguardar',window.destroy,'primary'),('Encerrar e abrir de novo',restart,'secondary')])
+    surface.animate(0);window.mainloop()
+    return bool(result.get('retry'))
+
+
+def self_test(root,destination):
+    """Usado na compilacao e no suporte: relata cada componente do EXE."""
+    from core.launcher_probe import check_components
+    report={'version':VERSION,'frozen':bool(getattr(sys,'frozen',False)),'ok':False}
+    try:report.update(check_components());report['ok']=True
+    except Exception as error:report['error_type']=type(error).__name__;report['error']=str(error)[:300]
+    atomic_json(destination,report)
+    return 0 if report['ok'] else 1
+
+
+def arguments():
+    parser=argparse.ArgumentParser(prog='DIEF JARVIS')
+    parser.add_argument('--root',type=Path,help='pasta da instalação')
+    parser.add_argument('--prepare-only',action='store_true',help='instala ou verifica sem abrir')
+    parser.add_argument('--validate-artifacts',type=Path)
+    parser.add_argument('--local-artifacts',type=Path,help='pasta com pacotes assinados')
+    parser.add_argument('--update-version');parser.add_argument('--launcher-probe');parser.add_argument('--self-test',type=Path)
+    parser.add_argument('--light',action='store_true',help='abre sem a cena 3D')
+    parser.add_argument('--reminder',help='mostra um lembrete com o Jarvis fechado')
+    parser.add_argument('--after-pid',type=int);parser.add_argument('--repair-access')
+    return parser
+
+
+def main(argv=None):
+    sanitize()
+    if os.name=='nt' and getattr(sys,'frozen',False):ctypes.windll.kernel32.SetDllDirectoryW(None)
+    args=arguments().parse_args(argv)
     if args.validate_artifacts and not args.root:raise ValueError('O teste exige uma pasta isolada explicita.')
-    root=(args.root or Path(os.environ.get('LOCALAPPDATA',str(Path.home())))/'DIEF JARVIS').resolve()
+    root=(args.root or default_root()).resolve()
+    if args.self_test:return self_test(root,args.self_test)
     if args.launcher_probe:
         from core.launcher_probe import run
         return run(root,args.launcher_probe)
-    from core.elevation import require_admin
-    if not require_admin(): return 0
-    mutex=None
-    if os.name=='nt':
-        ctypes.windll.kernel32.CreateMutexW.restype=ctypes.c_void_p
-        import hashlib
-        mutex=ctypes.windll.kernel32.CreateMutexW(None,False,'Local\\DIEF.JARVIS.'+hashlib.sha256(str(root).casefold().encode()).hexdigest()[:16])
-        if ctypes.windll.kernel32.GetLastError()==183:
-            ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(mutex));return 0
-    import tkinter as tk
-    from core.app_identity import brand_tk_window
-    from core.fui_bootstrap import BootstrapSurface
-    window=tk.Tk();window.title('DIEF JARVIS '+VERSION);brand_tk_window(window)
-    window.overrideredirect(True);window.geometry(f'840x580+{max(0,(window.winfo_screenwidth()-840)//2)}+{max(0,(window.winfo_screenheight()-580)//2)}')
-    surface=BootstrapSurface(window,names=('Atualizações','Dependências','Arquivos','Áudio','IA','Conexões'))
-    surface.canvas.create_text(808,70,text='v'+VERSION,fill='#a3f0ff',font=('Segoe UI',10),anchor='e')
-    events=queue.Queue();stop=threading.Event();started=time.monotonic();result={};closed=False
-    validation=None
-    button=tk.Button(window,text='Tentar novamente',command=lambda:start(),bg='#233348',fg='#edfaff',relief='flat')
-    decision=threading.Event();choice={}
-    def choose_update(accepted):
-        choice['accepted']=accepted
-        install_button.place_forget();later_button.place_forget();decision.set()
-    install_button=tk.Button(window,text='Instalar atualizacao',command=lambda:choose_update(True),bg='#123d54',fg='#edfaff',relief='flat')
-    later_button=tk.Button(window,text='Continuar sem atualizar',command=lambda:choose_update(False),bg='#233348',fg='#edfaff',relief='flat')
-    def approve_update(release):
-        retry=bool(release.get('retry_rejected'))
-        if args.update_version==release['version'] and not retry:return True
-        decision.clear();choice.clear();events.put(('_update_available',release['version'],'retry' if retry else ''))
-        while not decision.wait(.1):
-            if stop.is_set():raise InterruptedError('Atualizacao cancelada.')
-        return choice.get('accepted',False)
-    def worker():
-        nonlocal validation
-        try:
-            if args.validate_artifacts:
-                from unittest.mock import patch
-                from core.distribution import verified_manifest
-                import hashlib
-                artifacts=args.validate_artifacts.resolve()
-                release=verified_manifest(json.loads((artifacts/'release.json').read_text()))
-                if not getattr(sys,'frozen',False) or hashlib.sha256(Path(sys.executable).read_bytes()).hexdigest()!=release['launcher']['sha256']:
-                    raise ValueError('O teste exige executar o EXE exato deste manifesto.')
-                if (root/'data/config/api_keys.json').exists():
-                    saved=json.loads((root/'data/config/api_keys.json').read_text())
-                    if saved.get('gemini_api_key') or saved.get('plugin_config'):raise ValueError('Teste visual nao usa contas existentes.')
-                def validation_download(item,target,progress,stop):
-                    source=artifacts/item['name']
-                    if hashlib.sha256(source.read_bytes()).hexdigest()!=item['sha256']:raise ValueError('Artefato de teste divergente.')
-                    shutil.copy2(source,target)
-                with patch('core.distribution.download',side_effect=validation_download):
-                    ready=prepare(root,lambda *entry:events.put(entry),stop,fetch=lambda:release,shortcut_folder=root/'test-desktop')
-                if ready[0].state().get('application_sha256')!=release['application']['sha256']:raise ValueError('A aplicacao instalada nao corresponde ao pacote testado.')
-                validation={'version':release['version'],'artifacts':{key:release[key]['sha256'] for key in ('application','runtime','launcher')},'installer_opened':True,'application_opened':False}
-            elif args.local_artifacts:
-                from unittest.mock import patch
-                release=local_release(args.local_artifacts)
-                with patch('core.distribution.download',side_effect=local_download):
-                    ready=prepare(root,lambda *entry:events.put(entry),stop,fetch=lambda:release)
-            else:ready=prepare(root,lambda *entry:events.put(entry),stop,approve_update=approve_update)
-            events.put(('_ready',ready,''))
-        except Exception as error:events.put(('_error',str(error),''))
-    def start():
-        if stop.is_set(): return
-        button.place_forget();threading.Thread(target=worker,daemon=True).start()
-    def close():
-        nonlocal closed
-        if closed:return
-        closed=True;stop.set();window.destroy()
-    def tick():
-        if closed:return
-        surface.animate(time.monotonic()-started)
-        while not events.empty():
-            name,text,state=events.get_nowait()
-            if name=='_ready': result['ready']=text;surface.notice.configure(text='Ambiente verificado. Abrindo DIEF JARVIS.');window.after(350,close)
-            elif name=='_error':
-                surface.notice.configure(text=text,fg='#ffb384');button.place(**surface.retry_position)
-            elif name=='_update_available':
-                surface.notice.configure(text=('A versao '+text+' falhou anteriormente. Tentar instalar novamente?' if state=='retry'
-                    else 'Versao '+text+' disponivel. Seus dados e conexoes serao preservados.'))
-                install_button.configure(text='Tentar instalar novamente' if state=='retry' else 'Instalar atualizacao')
-                install_button.place(x=32,y=540,width=220,height=28)
-                later_button.place(x=266,y=540,width=250,height=28)
-            else:surface.update_status(name,text,state)
-        window.after(50,tick)
-    surface.canvas.tag_bind('close','<Button-1>',lambda _:close());window.bind('<Escape>',lambda _:close())
-    if args.validate_artifacts:
-        def capture():
-            from PIL import ImageGrab
-            folder=root/'validation';folder.mkdir(parents=True,exist_ok=True)
-            window.update_idletasks()
-            ImageGrab.grab(bbox=(window.winfo_rootx(),window.winfo_rooty(),window.winfo_rootx()+840,window.winfo_rooty()+580)).save(folder/'installer.png')
-        window.after(800,capture)
-    start();tick();window.mainloop()
-    if 'ready' not in result:return 1
-    installation,python,application,env=result['ready']
-    if args.prepare_only:return 0
-    ready_file=root/'sessions'/(uuid.uuid4().hex+'.ready');ready_file.parent.mkdir(exist_ok=True)
-    env['DIEF_READY_FILE']=str(ready_file);env['DIEF_PREFLIGHT_COMPLETE']='1'
-    update_request=ready_file.with_suffix('.update-request.json')
-    env['DIEF_UPDATE_REQUEST']=str(update_request)
-    if validation:env['DIEF_VALIDATION']='1'
-    log=root/'logs';log.mkdir(exist_ok=True)
-    with (log/'application.log').open('ab') as stream:
-        from core.installer_process import spawn,close_tree,detach_tree
-        command=[str(python),str(application/'main.py')]
-        process=spawn(command,cwd=application,env=env,
-            stdout=stream,stderr=stream,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-        deadline=time.monotonic()+120
-        while process.poll() is None and not ready_file.exists() and time.monotonic()<deadline:time.sleep(.2)
-        grace=time.monotonic()+3
-        while ready_file.exists() and process.poll() is None and time.monotonic()<grace:time.sleep(.2)
-        if ready_file.exists() and process.poll() is None:
-            detach_tree(process)
-            installation.confirm();ready_file.unlink(missing_ok=True)
-            if validation:
-                from core.distribution import atomic_json
-                validation['application_opened']=True;atomic_json(root/'validation.json',validation)
-        else:
-            close_tree(process)
-            message=recovery_message(installation)
-            ctypes.windll.user32.MessageBoxW(None,'A abertura nao foi concluida. '+message,'DIEF JARVIS',0x10)
-            return 1
-        code=process.wait()
-        if validation:
-            from core.distribution import atomic_json
-            validation['exit_code']=code;validation['application_opened']=not bool(code)
-            atomic_json(root/'validation.json',validation)
-        if code:
-            message=recovery_message(installation)
-            ctypes.windll.user32.MessageBoxW(None,'O Jarvis encerrou inesperadamente. '+message,'DIEF JARVIS',0x10)
-            return 1
-        from core.launcher_update import schedule
-        restart_version=None
-        if update_request.exists():
-            try:
-                from core.distribution import version
-                requested=json.loads(update_request.read_text(encoding='utf-8'))['version']
-                if version(requested)>version(installation.state()['current']):restart_version=requested
-            except (ValueError,TypeError,KeyError,OSError):pass
-            finally:update_request.unlink(missing_ok=True)
-        schedule(installation,restart_version=restart_version)
-    if mutex:ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(mutex))
+    if args.repair_access:
+        from core.access_repair import repair
+        return repair(root,args.repair_access)
+    if args.reminder:
+        from core.reminder_card import show
+        return show(root,args.reminder)
+    from core.single_instance import SessionLock
+    lock=SessionLock(root)
+    if not lock.acquire(wait=30 if args.after_pid else 0):
+        retry=already_open(root)
+        if not retry or not lock.acquire(wait=10):return 0
+    from core.launcher_update import schedule,clean_old
+    clean_old(root)
+    if getattr(sys,'frozen',False):
+        # A voz padrao vem em um arquivo ao lado do instalador e vai para o cofre do Windows.
+        from core.voz_padrao import collect
+        collect(Path(sys.executable).parent,root/'data')
+    while True:
+        entry=Entry(root,args)
+        result=entry.run()
+        if not entry.opened:
+            schedule(entry.controller.installation);lock.release()
+            return result
+        outcome=entry.supervise()
+        if outcome=='closed' or args.validate_artifacts:break
+        if outcome=='crashed':
+            if not crashed_window(root,entry):break
+            args.update_version=None
+        else:args.update_version=outcome
+    schedule(entry.controller.installation);lock.release()
     return 0
 
 
+def crashed_window(root,entry):
+    """Uma falha durante o uso nunca troca de versao sozinha."""
+    import tkinter as tk
+    from core.app_identity import brand_tk_window
+    from core.entry_surface import EntrySurface
+    window=tk.Tk();window.title('DIEF JARVIS');brand_tk_window(window);window.overrideredirect(True)
+    surface=EntrySurface(window,reduced=True,version=VERSION);result={}
+    window.geometry(f'{surface.width}x{surface.height}+{max(0,(window.winfo_screenwidth()-surface.width)//2)}+{max(0,(window.winfo_screenheight()-surface.height)//2)}')
+    state=entry.controller.installation.state()
+    def choose(value):result['value']=value;window.destroy()
+    def previous():
+        if entry.controller.installation.rollback():choose(True)
+        else:surface.set_stage('Versão anterior indisponível','Ela não está mais completa neste computador. Use Abrir novamente.','warning')
+    surface.on_close=window.destroy;window.bind('<Escape>',lambda _:window.destroy())
+    surface.set_versions(current=state.get('current'),channel=CHANNEL)
+    surface.set_title('O Jarvis fechou inesperadamente');surface.set_step('open','error')
+    surface.set_stage('Sessão interrompida',(last_fault(root)+' ' if last_fault(root) else '')+'Seus dados estão preservados e o registro ficou em logs.','error')
+    actions=[('Abrir novamente',lambda:choose(True),'primary')]
+    if state.get('previous'):actions.append(('Voltar para '+state['previous'],previous,'secondary'))
+    surface.set_actions([*actions,('Fechar',window.destroy,'secondary')])
+    surface.animate(0);window.mainloop()
+    entry.controller.installation.update_state(verified=None)
+    return bool(result.get('value'))
+
+
+def default_root():
+    base=os.environ.get('LOCALAPPDATA')
+    return (Path(base) if base else Path.home()/'.local/share')/INSTALL_FOLDER
+
+
 if __name__=='__main__':
-    try:raise SystemExit(main())
+    try:code=main()
     except Exception as error:
-        if os.name=='nt':ctypes.windll.user32.MessageBoxW(None,str(error),'DIEF JARVIS',0x10)
+        try:human_error_log(default_root(),type(error).__name__,str(error))
+        except Exception:pass
+        if os.name=='nt':
+            ctypes.windll.user32.MessageBoxW(None,explain(error,'start')[0]+'\n\n'+explain(error,'start')[1],'DIEF JARVIS',0x10)
+            code=1
         else:raise
+    raise SystemExit(code)

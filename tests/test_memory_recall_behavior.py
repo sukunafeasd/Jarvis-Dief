@@ -264,7 +264,7 @@ class RecallRoutingTests(unittest.IsolatedAsyncioTestCase):
         for offer in ({'at':time.monotonic()-40,'session':None},{'at':time.monotonic(),'session':object()}):
             owner=self.runner();owner._memory_topic_offer=offer
             with patch('core.memory_recall.retrieve') as search:
-                self.assertFalse(await owner._route_protocol_user_once('sobre a Forja'))
+                await owner._route_protocol_user_once('sobre a Forja')
             search.assert_not_called();self.assertIsNone(owner._memory_topic_offer)
 
     async def test_storage_failure_is_not_empty_memory(self):

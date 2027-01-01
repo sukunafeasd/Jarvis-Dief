@@ -49,6 +49,8 @@ def redact(text):
 def record(role,text,event_id):
     if role not in ('user','assistant'):raise ValueError('Papel de conversa inválido.')
     if not isinstance(text,str) or not text.strip():return False
+    from memory.config_manager import get_memory_paused
+    if get_memory_paused():return False
     cleaned=redact(text).strip()
     if len(cleaned)>32000:cleaned=cleaned[:31960]+' [mensagem longa abreviada]'
     identifier=hashlib.sha256(str(event_id).encode('utf-8')).hexdigest()
@@ -59,6 +61,24 @@ def record(role,text,event_id):
                 result=connection.execute('INSERT OR IGNORE INTO messages(event_id,role,text,created_at) VALUES(?,?,?,?)',
                     (identifier,role,cleaned,datetime.now(timezone.utc).isoformat(timespec='seconds')))
             return result.rowcount==1
+        finally:connection.close()
+
+
+def count():
+    if not path().exists():return 0
+    connection=sqlite3.connect(path().resolve().as_uri()+'?mode=ro',uri=True,timeout=2)
+    try:return connection.execute('SELECT COUNT(*) FROM messages').fetchone()[0]
+    finally:connection.close()
+
+
+def clear():
+    """Apaga as mensagens e o espaco que ocupavam no arquivo."""
+    if not path().exists():return
+    with _write_lock:
+        connection=_connect()
+        try:
+            with connection:connection.execute('DELETE FROM messages')
+            connection.execute('PRAGMA wal_checkpoint(TRUNCATE)');connection.execute('VACUUM')
         finally:connection.close()
 
 
@@ -127,6 +147,8 @@ def read(identifier):
 
 
 def observe_user(text,turn_id):
+    from memory.config_manager import get_memory_paused
+    if get_memory_paused():return {'stored':False,'changed':False,'paused':True}
     saved=record('user',text,'user:'+str(turn_id))
     from core.personality import observe
     learned=observe(text,turn_id)
