@@ -24,15 +24,10 @@ def device_identity():
 
 
 def backup_now(cloud):
-    with cloud.lock:
-        if not cloud.estado()["ligada"]:
-            return False, "O backup está desativado nas Conexões do Jarvis."
-        cloud._sent = 0.
-        cloud.state["pendente"] = True
-        saved = cloud.sincronizar(origem="manual")
-        if not saved["mandou"]:
-            return False, "O Jarvis não conseguiu salvar a atualização da cópia."
-        return True, "Cópia privada atualizada."
+    saved = cloud.salvar_agora()
+    if not saved["mandou"]:
+        return False, "O Jarvis não conseguiu confirmar o salvamento."
+    return True, "Cópia privada atualizada."
 
 
 def connection_catalog(conexoes):
@@ -140,7 +135,7 @@ class PanelRelay:
                     services = {item["id"]: item["state"] == "ligada" for item in legacy[:48]}
                     data = {
                         **identity, "version": VERSION, "remote": bool(flags.get("painel_remote_chat")),
-                        "backup": cloud_state["ligada"], "pin_unlocked": cloud_state["pin"],
+                        "backup": cloud_state["ligada"],
                         "connections": services, "catalog": catalog, "can_claim": self.active is None,
                         "active_job": self.active[0] if self.active else None,
                     }

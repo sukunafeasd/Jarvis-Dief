@@ -225,7 +225,7 @@ def _ferramenta(item):
 
 
 def _trancada(item):
-    """Veio da conta, mas a chave ainda espera o PIN neste computador."""
+    """O serviço está marcado como ativo, mas faltam dados locais."""
     return item['jeito']!='janela' and not dados(item['id'])
 
 
@@ -248,7 +248,7 @@ def estado(identifier,known=None):
         found=_auto['achados'];here=identifier in found;return {**out,'estado':'falta' if here and found[identifier].startswith('Falta') else 'ligada' if here else 'ausente','conta':found.get(identifier,'')}
     if own is not None:on,account=own;return {**out,'estado':'expirou' if on and kept.get('ok') is False else 'ligada' if on else 'desligada','conta':account or kept.get('conta',''),**({'erro':kept['erro']} if on and kept.get('ok') is False and kept.get('erro') else {})}
     if not kept:return {**out,'estado':'desligada','conta':''}
-    if kept.get('ok') and _trancada(item):return {**out,'estado':'falta','conta':'Digite o PIN da sua conta'}
+    if kept.get('ok') and _trancada(item):return {**out,'estado':'falta','conta':'Configure esta conexão neste computador.'}
     return {**out,'estado':'ligada' if kept.get('ok') else 'expirou','conta':kept.get('conta',''),**({'partes':kept['partes']} if kept.get('partes') and kept.get('ok') else {}),**({'erro':kept['erro']} if kept.get('erro') and not kept.get('ok') else {})}
 
 

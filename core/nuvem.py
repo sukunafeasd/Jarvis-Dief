@@ -1,10 +1,8 @@
 """Tudo do Jarvis segue a conta: entrou em outro computador, esta tudo la.
 
-Guarda um unico arquivo privado na propria conta do Painel, pelo envio de arquivos que o
-site ja tem; o site nao muda. E uma imagem de verdade (um cartao do Jarvis) com os dados
-dentro. Ajustes, memoria, rotinas, atalhos e habilidades vao sozinhos. Chaves, senhas de
-app e logins so vao cifrados com o PIN da pessoa, que nunca sai deste computador: no site
-so chega o texto embaralhado.
+Guarda um cartão privado na conta do Painel. As credenciais vão cifradas com
+uma chave disponível somente na sessão do Jarvis. O PIN antigo só é usado
+para importar credenciais gravadas no formato anterior.
 
 Cada ajuste tem a propria hora; dois computadores abertos nao apagam um ao outro.
 """
@@ -45,8 +43,16 @@ def _marca(value):return hashlib.sha256(value if isinstance(value,bytes) else js
 def _marca_de(name,value):
     """Banco: as mesmas paginas contam como iguais, mesmo com outro contador no cabecalho."""
     if name.startswith('banco:') and isinstance(value,str):
-        data=bytearray(base64.b64decode(value));data[24:28]=bytes(4);data[92:100]=bytes(8);return _marca(bytes(data))
+        data=bytearray(_sqlite_snapshot(base64.b64decode(value)));data[24:28]=bytes(4);data[92:100]=bytes(8);return _marca(bytes(data))
     return _marca(value)
+
+
+def _sqlite_snapshot(data):
+    if len(data)<100 or not data.startswith(b'SQLite format 3\x00'):
+        raise ValueError('O backup contém um banco de dados inválido.')
+    # SQLite cannot deserialize a WAL-mode header, even after backup() copied its committed pages.
+    if data[18:20]==b'\x02\x02':return data[:18]+b'\x01\x01'+data[20:]
+    return data
 
 
 # -- cartao -------------------------------------------------------------------------
@@ -92,9 +98,6 @@ def cartao(name=''):
 
 
 # -- cifra ----------------------------------------------------------------------------
-KDF={'n':1<<17,'r':8,'p':1}
-
-
 def _kek(pin,salt,params):
     return hashlib.scrypt(str(pin).strip().encode('utf-8'),salt=salt,n=int(params['n']),r=int(params['r']),p=int(params['p']),dklen=32,maxmem=256*1024*1024)
 
@@ -119,6 +122,7 @@ class Nuvem:
         try:self.state=json.loads(self.path.read_text(encoding='utf-8'))
         except (OSError,ValueError):self.state={}
         self.state.setdefault('unidades',{});self._sent=0.;self._checked=0.;self.message='';self.novo=None
+        self._owner=account.identifier;self._credential_key=None
 
     # -- o que e da pessoa --------------------------------------------------------
     def _key(self):
@@ -166,8 +170,8 @@ class Nuvem:
     def _banco(path):
         if not path.is_file():return None
         try:
-            with closing(sqlite3.connect(f'file:{path.as_posix()}?mode=ro',uri=True,timeout=4)) as source, closing(sqlite3.connect(':memory:')) as copy:
-                source.backup(copy);data=copy.serialize()
+            with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True,timeout=4)) as source, closing(sqlite3.connect(':memory:')) as copy:
+                source.backup(copy);data=_sqlite_snapshot(copy.serialize())
             return data if len(zlib.compress(data,6))<1_400_000 else None
         except (sqlite3.Error,OSError):return None
 
@@ -183,33 +187,42 @@ class Nuvem:
         return changed
 
     # -- pacote -------------------------------------------------------------------
-    def empacotar(self,remoto=None):
-        common,secret=self.coletar();self._carimbar(common,secret);units=self.state['unidades'];key=self._key();old=remoto or {}
-        body={'v':1,'quando':_agora(),'de':_maquina(),'comum':{},'cofre':None}
+    def empacotar(self,remoto,conta_key):
+        common,secret=self.coletar();self._carimbar(common,secret);units=self.state['unidades'];old=remoto or {}
+        legacy=old.get('cofre')
+        protected=dict(old.get('cofre_conta') or {})
+        secret_names=set(secret)|set((legacy or {}).get('itens',{}))|protected.keys()
+        body={'v':1,'quando':_agora(),'de':_maquina(),'comum':{},'cofre':legacy,'cofre_conta':protected}
         for name,item in units.items():
-            if name in secret or name.startswith(('segredo:',)) or name in (old.get('cofre') or {}).get('itens',{}):continue
+            if name in secret_names or name.startswith('segredo:'):
+                if name in secret or name in protected or (name.startswith('segredo:') and not item['m']):
+                    previous=protected.get(name)
+                    if previous is None or previous['t']<item['t']:
+                        value=secret.get(name,common.get(name))
+                        protected[name]={'t':item['t'],'c':_fechar(conta_key,json.dumps(value).encode(),'conta:'+name)}
+                continue
             body['comum'][name]={'t':item['t'],'v':common.get(name)}
         # Unidades que so o outro computador conhece seguem como estavam.
         for name,item in (old.get('comum') or {}).items():
-            if name not in units:body['comum'][name]=item
-        vault=(old.get('cofre') or self.state.get('cofre'))
-        if key and vault:
-            vault={**{field:vault[field] for field in ('kdf','chave')},'itens':dict(vault.get('itens') or {})}
-            for name in {*secret,*[item for item in units if item.startswith('segredo:') or item in vault['itens']]}:
-                item=units.get(name)
-                if item:vault['itens'][name]={'t':item['t'],'c':_fechar(key,json.dumps(secret.get(name)).encode(),name)}
-            body['cofre']=vault;self.state['cofre']={field:vault[field] for field in ('kdf','chave')}
-        elif old.get('cofre'):body['cofre']=old['cofre']
+            if name not in units and name not in secret_names:body['comum'][name]=item
         return body
 
-    def aplicar(self,body):
-        """Traz o que la e mais novo que aqui. Devolve os nomes aplicados e o que pede PIN."""
+    def aplicar(self,body,conta_key=None):
+        """Aplica os itens novos e conta os itens ainda presos no formato antigo."""
         common,secret=self.coletar();self._carimbar(common,secret);units=self.state['unidades'];done=[];locked=0;key=self._key();vault=body.get('cofre') or {};config={};plugins={}
-        fresh=[(name,item['t'],lambda item=item:item.get('v')) for name,item in (body.get('comum') or {}).items()]
+        protected=body.get('cofre_conta') or {}
+        credentials={}
+        if protected:
+            try:
+                credentials={name:json.loads(_abrir(conta_key,item['c'],'conta:'+name)) for name,item in protected.items()}
+            except (ValueError,TypeError) as error:
+                raise ValueError('Não consegui abrir as conexões protegidas da conta.') from error
+        fresh=[(name,item['t'],lambda item=item:item.get('v')) for name,item in (body.get('comum') or {}).items() if name not in protected]
+        fresh.extend((name,item['t'],lambda name=name:credentials[name]) for name,item in protected.items())
         for name,item in (vault.get('itens') or {}).items():
+            if name in protected:continue
             if key is None:locked+=1;continue
             fresh.append((name,item['t'],lambda item=item,name=name:json.loads(_abrir(key,item['c'],name))))
-        if key is not None and vault:self.state['cofre']={field:vault[field] for field in ('kdf','chave')}
         for name,stamp,read in fresh:
             mine=units.get(name)
             if mine and (mine['t']>stamp or mine['t']==stamp and self.state.get('visto')):continue
@@ -247,7 +260,13 @@ class Nuvem:
         elif kind=='banco':
             path.parent.mkdir(parents=True,exist_ok=True);mine=self._banco(path)
             if mine:local_data.atomic_write(path.with_suffix('.antes'),mine)
-            with closing(sqlite3.connect(':memory:')) as source, closing(sqlite3.connect(path,timeout=8)) as target:source.deserialize(data);source.backup(target)
+            try:
+                with closing(sqlite3.connect(':memory:')) as source:
+                    source.deserialize(_sqlite_snapshot(data))
+                    source.execute('SELECT name FROM sqlite_schema LIMIT 1').fetchall()
+                    with closing(sqlite3.connect(path,timeout=8)) as target:source.backup(target)
+            except sqlite3.Error as error:
+                raise ValueError('Não consegui restaurar um banco da cópia. O backup anterior foi mantido.') from error
         else:
             if path.is_file():local_data.atomic_write(path.with_suffix(path.suffix+'.antes'),path.read_bytes())
             local_data.atomic_write(path,data)
@@ -257,7 +276,19 @@ class Nuvem:
     # -- site ---------------------------------------------------------------------
     def _token(self):
         if not self.account.connected:raise ValueError('A conta do Painel não está conectada.')
+        owner=self.account.identifier
+        if self._owner and owner!=self._owner:raise ValueError('A conta mudou. Reabra o Jarvis para sincronizar.')
+        self._owner=owner
         return self.account.token
+
+    def _chave_da_conta(self):
+        token=self._token()
+        if self._credential_key is None:
+            envelope,_=self.client.call('POST','/jarvis/backup/key',token,{})
+            key=base64.b64decode(envelope['key'],validate=True)
+            if len(key)!=32:raise ValueError('Não consegui abrir a proteção do backup na conta.')
+            self._credential_key=key
+        return self._credential_key
 
     def _achar(self):
         """O cartao desta conta no site: pelo id guardado ou, no computador novo, pelo nome."""
@@ -275,24 +306,26 @@ class Nuvem:
         if not item:return None
         data=self.client.download(self._token(),'/files/raw/'+item['id'],LIMITE+400_000);body=json.loads(zlib.decompress(desembrulhar(data)))
         if body.get('v')!=1:raise ValueError('O cartão da nuvem é de uma versão mais nova do Jarvis. Atualize este aqui.')
-        self.state['versao']=item.get('replaced_at') or item.get('created_at');return body
+        return body
 
     def sincronizar(self,enviar=True,*,origem="automatic"):
         """Uma volta completa: traz o que ha de novo, junta e, se algo mudou aqui, manda."""
         with self.lock:
+            conta_key=self._chave_da_conta()
             item=self._achar();stamp=(item or {}).get('replaced_at') or (item or {}).get('created_at');body=None;done=[];locked=self.state.get('trancados',0)
             if item and (stamp!=self.state.get('versao') or not self.state.get('enviado')):
-                body=self.baixar(item);done,locked=self.aplicar(body)
-            common,secret=self.coletar();changed=self._carimbar(common,secret) or self.state.get('pendente',True) or not item
+                body=self.baixar(item);done,locked=self.aplicar(body,conta_key)
+                self.state.update(versao=stamp,credenciais='cofre_conta' in body)
+            common,secret=self.coletar();changed=self._carimbar(common,secret) or self.state.get('pendente',True) or not self.state.get('credenciais')
             self.state['pendente']=changed;self._checked=time.monotonic();result={'trouxe':len(done),'nomes':done,'trancados':locked,'mandou':False}
             if enviar and changed and (not item or time.monotonic()-self._sent>ESPERA or not self._sent):
                 if item and body is None:body=self.baixar(item)
-                pack=zlib.compress(json.dumps(self.empacotar(body),ensure_ascii=False,separators=(',',':')).encode('utf-8'),9);picture=embrulhar(cartao(self.account.name),pack)
+                pack=zlib.compress(json.dumps(self.empacotar(body,conta_key),ensure_ascii=False,separators=(',',':')).encode('utf-8'),9);picture=embrulhar(cartao(self.account.name),pack)
                 if len(picture)>LIMITE:raise ValueError('Os dados passaram do tamanho que o site aceita.')
-                fields={'title':TITULO,'description':NOTA,'visibility':'private','jarvis_backup_origin':origem}
+                fields={'title':TITULO,'description':NOTA,'visibility':'private','jarvis_backup_origin':origem,'jarvis_backup_credentials':'true'}
                 if item:fields['replace_file_id']=item['id']
                 sent=self.client.upload(self._token(),fields,('jarvis-nuvem.png',picture,'image/png'))
-                self.state.update(arquivo=sent['id'],enviado=_agora(),pendente=False,visto=True);self._sent=time.monotonic();fresh=self.client.call('GET','/files/'+sent['id'],self._token())[0];self.state['versao']=fresh.get('replaced_at') or fresh.get('created_at');result['mandou']=True
+                self.state.update(arquivo=sent['id'],enviado=_agora(),pendente=False,visto=True,credenciais=True);self._sent=time.monotonic();fresh=self.client.call('GET','/files/'+sent['id'],self._token())[0];self.state['versao']=fresh.get('replaced_at') or fresh.get('created_at');result['mandou']=True
             self._save();return result
 
     def precisa(self):
@@ -300,6 +333,15 @@ class Nuvem:
         if desligada() or not self.account.connected:return False
         if time.monotonic()-self._checked>CONFERE or not self._checked:return True
         return self.state.get('pendente') and time.monotonic()-self._sent>ESPERA or self._mudou()
+
+    def salvar_agora(self):
+        with self.lock:
+            if desligada():raise ValueError('O backup está desativado no Jarvis.')
+            self._sent=0.
+            self.state['pendente']=True
+            result=self.sincronizar(origem='manual')
+            self.message=''
+            return result
 
     def _mudou(self):
         """Olha so as datas dos arquivos: barato o bastante para rodar sempre."""
@@ -312,22 +354,6 @@ class Nuvem:
         old,self._datas=getattr(self,'_datas',None),mark;return old is not None and old!=mark and time.monotonic()-self._sent>ESPERA
 
     # -- PIN ----------------------------------------------------------------------
-    def criar_pin(self,pin):
-        """Cria ou troca o PIN. O mesmo cofre continua valendo nos outros computadores."""
-        pin=str(pin or '').strip()
-        if len(pin)<8:raise ValueError('O PIN precisa de pelo menos 8 números ou letras. Uma palavra que só você sabe também serve.')
-        if len(set(pin))<4 or pin in '01234567890123456789' or pin in '98765432109876543210':raise ValueError('Esse PIN é fácil demais de adivinhar. Misture mais.')
-        from core import cofre
-        with self.lock:
-            if self._key() is None and self._cofre_remoto():raise ValueError('Esta conta já tem um PIN. Digite o PIN que você criou no outro computador.')
-            key=self._key() or os.urandom(32);salt=os.urandom(16);cofre.write(self.key_path,json.dumps({'dek':base64.b64encode(key).decode()}).encode())
-            self.state['cofre']={'kdf':{**KDF,'sal':base64.b64encode(salt).decode()},'chave':_fechar(_kek(pin,salt,KDF),key,'chave')};self.state['pendente']=True;self._sent=0.;self._save()
-        return True
-
-    def _cofre_remoto(self):
-        try:return bool(((self.baixar() or {}).get('cofre') or {}).get('chave'))
-        except Exception:return bool(self.state.get('trancados'))
-
     def abrir_com_pin(self,pin):
         """No computador novo: o PIN abre o cofre e as conexoes voltam."""
         from core import cofre
@@ -335,10 +361,12 @@ class Nuvem:
             body=self.baixar();vault=(body or {}).get('cofre') or {}
             if not vault.get('chave'):raise ValueError('Ainda não há conexões guardadas nesta conta.')
             info=vault['kdf'];key=_abrir(_kek(pin,base64.b64decode(info['sal']),info),vault['chave'],'chave')
-            cofre.write(self.key_path,json.dumps({'dek':base64.b64encode(key).decode()}).encode());done,_=self.aplicar(body);return [name for name in done if name.startswith(('segredo:','config:','plugin:'))]
+            cofre.write(self.key_path,json.dumps({'dek':base64.b64encode(key).decode()}).encode())
+            done,_=self.aplicar(body,self._chave_da_conta());self.state['pendente']=True;self._sent=0.;self._save()
+            return [name for name in done if name.startswith(('segredo:','config:','plugin:'))]
 
     def estado(self):
-        return {'ligada':not desligada(),'arquivo':bool(self.state.get('arquivo')),'enviado':self.state.get('enviado'),'pin':self._key() is not None,'trancados':self.state.get('trancados',0),'pendente':bool(self.state.get('pendente')),'aviso':self.message}
+        return {'ligada':not desligada(),'arquivo':bool(self.state.get('arquivo')),'enviado':self.state.get('enviado'),'trancados':self.state.get('trancados',0),'pendente':bool(self.state.get('pendente')),'aviso':self.message}
 
 
 def _conhecida(name):

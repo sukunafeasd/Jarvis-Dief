@@ -1,5 +1,11 @@
 # Historico
 
+## 1.0.3
+
+- Salva as conexões junto com as configurações e restaura pela sessão da conta, sem criar PIN.
+- Mantém a importação opcional de cópias antigas protegidas pelo PIN anterior.
+- Corrige a leitura de bancos SQLite em cópias antigas e mostra o resultado real do salvamento.
+
 ## 1.0.2
 
 - Uma sessão do Jarvis por conta. O novo login encerra a sessão anterior.

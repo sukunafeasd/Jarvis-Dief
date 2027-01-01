@@ -202,13 +202,7 @@ class AccountShell:
                 if hub is not None and hub.pronta:hub.load_fields();hub.refresh()
             except Exception as error:print('[Nuvem] tela:',type(error).__name__)
             if 'config:gemini_api_key' in names and self.on_voice_change and acesso.liberado():self.on_voice_change()
-        if result.get('trancados') and not getattr(self,'_cloud_asked',False):self._cloud_asked=True;QTimer.singleShot(2600 if acesso.liberado() else 7000,self._cloud_pin)
-
-    def _cloud_pin(self):
-        """Computador novo: um PIN traz as conexoes de volta."""
-        if getattr(self,'_closed_for_shutdown',False) or not acesso.liberado():self._cloud_asked=False;return
-        from core.nuvem_ui import PinCard
-        self._cloud_card=PinCard(self,abrir=True);self._cloud_card.show()
+        if result.get('trancados'):self._log.append_log('SYS: Há conexões antigas para importar em Configurações → Conexões.')
 
     def _account_restart(self):
         """Os dados de cada conta sao carregados na abertura; trocar de pessoa reabre."""
