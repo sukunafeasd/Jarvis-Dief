@@ -8,7 +8,8 @@ from PyQt6.QtCore import Qt,QTimer,pyqtSignal
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import QComboBox,QHBoxLayout,QLabel,QProgressBar,QPushButton,QScrollArea,QVBoxLayout,QWidget
 
-from core.release_identity import CHANNEL,VERSION
+from core.release_identity import VERSION
+from core.app_identity import NAME
 from core.settings_components import LightSwitch,SettingsSection,StatusLabel,field_label
 from core.ui_assets import glyph
 
@@ -27,7 +28,7 @@ class SystemPage(QScrollArea):
         super().__init__();self.hub=hub;self.setWidgetResizable(True);holder=QWidget();page=QVBoxLayout(holder);page.setContentsMargins(0,0,8,12);page.setSpacing(14)
         self.updates=getattr(hub.window,'_update_service',None);config=hub._config()
         section=SettingsSection('VERSÃO E ATUALIZAÇÃO','A nova versão é baixada, conferida e só entra ao reiniciar.','download');page.addWidget(section)
-        self.version=QLabel(f'DIEF JARVIS {VERSION}  ·  canal {CHANNEL.lower()}');self.version.setStyleSheet('font-size:18px;color:#edfaff;');section.outer.insertWidget(1,self.version)
+        self.version=QLabel(f'{NAME} {VERSION}');self.version.setStyleSheet('font-size:18px;color:#edfaff;');section.outer.insertWidget(1,self.version)
         self.state=StatusLabel();self.state.setObjectName('connectionState');self.state.setWordWrap(True);section.outer.insertWidget(2,self.state)
         self.bar=QProgressBar();self.bar.setRange(0,1000);self.bar.setTextVisible(False);self.bar.setFixedHeight(10)
         self.bar.setStyleSheet('QProgressBar {background:#031321;border:1px solid #285f80;border-radius:4px;} QProgressBar::chunk {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #0877bd,stop:.7 #29c7ff,stop:1 #b8f4ff);border-radius:3px;}')
@@ -54,6 +55,9 @@ class SystemPage(QScrollArea):
         section=SettingsSection('CONTROLE DO COMPUTADOR','O que o Jarvis faz sozinho quando você pede.','shield-check');page.addWidget(section)
         self.control=self._switch('Controle total do computador',config.get('controle_total',True) is not False);self.control.toggled.connect(lambda on:self._save(controle_total=on))
         section.form.addRow(field_label('Controle total','Ligado, ele cria, apaga, instala e executa direto. Desligado, pergunta antes. O que apaga um disco ou o Windows ele sempre pergunta.','shield-check'),self.control)
+        self.panel_remote = self._switch('Chat remoto do Painel Dief', bool(config.get('painel_remote_chat')))
+        self.panel_remote.toggled.connect(lambda on: self._save(painel_remote_chat=on))
+        section.form.addRow(field_label('Chat remoto do Painel', 'Receba comandos da sua conta do Painel neste PC. Ative apenas nos seus computadores.', 'monitor'), self.panel_remote)
         shortcut=QLabel('Ctrl+Alt+J chama o Jarvis de qualquer programa e alterna entre o painel e o Astral.');shortcut.setObjectName('settingsMeta');shortcut.setWordWrap(True);section.form.addRow(shortcut)
 
         section=SettingsSection('MANUTENÇÃO','Diagnóstico e recuperação.','hard-drive');page.addWidget(section)

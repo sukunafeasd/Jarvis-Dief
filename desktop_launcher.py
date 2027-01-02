@@ -19,7 +19,7 @@ import uuid
 from core.clean_env import sanitize
 from core.distribution import Installation, latest_release, prepare_dependencies, atomic_json, version, human_error_log
 from core.entry_controller import EntryController, bounded, child_environment, explain
-from core.release_identity import VERSION, CHANNEL, INSTALL_FOLDER
+from core.release_identity import VERSION, CHANNEL, INSTALL_FOLDER, LEGACY_INSTALL_FOLDER, TEST_CHANNEL
 
 
 def run_probe(python, application, progress, stop, env):
@@ -58,25 +58,10 @@ def install_launcher(root,shortcut_folder=None):
             shutil.copyfile(sys.executable,temporary)
             os.replace(temporary,destination)
         finally:temporary.unlink(missing_ok=True)
-    marker=root/'shortcuts.json'
-    from core import shell_link
-    if shortcut_folder is None and marker.exists():
-        return
-    from core.app_identity import APP_ID
-    icon=root/'dief-jarvis.ico'
-    source=Path(__file__).resolve().parent/'config/dief-jarvis.ico'
+    from core.app_identity import sync_shortcuts
     try:
-        if source.is_file() and not icon.exists():shutil.copyfile(source,icon)
-    except OSError:pass
-    created=[]
-    try:
-        folders=[Path(shortcut_folder)] if shortcut_folder else [shell_link.known_folder(shell_link.DESKTOP),shell_link.known_folder(shell_link.PROGRAMS)]
-        for folder in folders:
-            shell_link.create(folder/(INSTALL_FOLDER+'.lnk'),destination,root,icon if icon.exists() else destination,'Abrir o DIEF JARVIS',APP_ID)
-            created.append(str(folder))
+        sync_shortcuts(root,Path(__file__).resolve().parent/'config/dief-jarvis.ico',shortcut_folder)
     except (OSError,AttributeError):pass
-    # Recriar um atalho que a pessoa apagou seria insistente: cria uma vez.
-    if shortcut_folder is None and created:atomic_json(marker,{'created':True})
 
 
 def local_release(artifacts):
@@ -214,7 +199,8 @@ class Entry:
 
     def run(self):
         self.build()
-        self.work(lambda:self.events.put(('plan',self.controller.plan(self.requested))))
+        if self.precisa_admin():self.sem_admin()
+        else:self.work(lambda:self.events.put(('plan',self.controller.plan(self.requested))))
         self.tick();self.window.mainloop()
         if self.fine_clock:ctypes.windll.winmm.timeEndPeriod(1)
         return self.result
@@ -241,6 +227,27 @@ class Entry:
             getattr(self,'on_'+event[0])(*event[1:])
             if self.closed or not self.window:return
         self.window.after(12 if not self.surface.motion_reduced else 80,self.tick)
+
+    # -- administrador ----------------------------------------------------
+    def precisa_admin(self):
+        from core.elevation import is_admin
+        return os.name=='nt' and bool(getattr(sys,'frozen',False)) and not (self.args.prepare_only or self.args.validate_artifacts) and not is_admin()
+
+    def sem_admin(self,recusou=False):
+        from core.elevation import conta_comum
+        s=self.surface;s.ignite(0)
+        text='O Jarvis controla programas, janelas e arquivos deste computador. Para nunca parar no meio, ele só trabalha com essa permissão.'
+        if recusou:text='O Windows não recebeu a sua confirmação. Sem ela o Jarvis não abre; quando quiser, é só tentar de novo.'
+        elif conta_comum():text='Esta conta do Windows não é de administrador. Peça esse acesso a quem cuida do computador e abra o Jarvis de novo.'
+        s.perguntar('O Jarvis precisa de administrador',text,[('Reiniciar como administrador',self.pedir_admin,'primary'),('Sair',self.close,'secondary')])
+
+    def pedir_admin(self):
+        from core.elevation import reabrir_elevado
+        s=self.surface;s.set_actions([]);s.set_title('Confirme no Windows');s.set_caption('Uma janela do Windows pede a sua permissão.');s.ignite(1);self._por_cima(False);self.window.update_idletasks()
+        arguments=[item for item in sys.argv[1:] if not item.startswith('--after-pid')]
+        if '--root' not in arguments:arguments+=['--root',str(self.root)]
+        if reabrir_elevado([*arguments,'--after-pid',str(os.getpid())]):self.result=0;self.close()
+        else:self.sem_admin(True)
 
     # -- andamento --------------------------------------------------------
     def on_progress(self,name,text,state):
@@ -654,7 +661,12 @@ def crashed_window(root,entry):
 
 def default_root():
     base=os.environ.get('LOCALAPPDATA')
-    return (Path(base) if base else Path.home()/'.local/share')/INSTALL_FOLDER
+    parent=Path(base) if base else Path.home()/'.local/share'
+    legacy=parent/LEGACY_INSTALL_FOLDER
+    # Instaladores já distribuídos continuam usando este endereço no primeiro upgrade.
+    if not TEST_CHANNEL and (legacy/'installation.json').is_file():
+        return legacy
+    return parent/INSTALL_FOLDER
 
 
 if __name__=='__main__':

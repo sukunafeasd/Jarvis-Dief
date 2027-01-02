@@ -1009,6 +1009,8 @@ class JarvisLive:
         # Sem acento a voz pronuncia errado as frases fixas do proprio aplicativo.
         text=accent(protocol_text(text))
         self.ui.write_log('DIEF JARVIS: '+text)
+        relay=getattr(self,'_painel_relay',None)
+        if relay:relay.receive(text)
         voice=getattr(self,'_fish_voice',None)
         if voice is not None:
             self._interrupted=False
@@ -3182,6 +3184,8 @@ class JarvisLive:
                                 self._last_out_logged = full_out
                                 self.ui.write_log(f"{self._asst_name}: {full_out}")
                                 self._session_log.append(f"{self._asst_name}: {full_out}")
+                                relay=getattr(self,'_painel_relay',None)
+                                if relay:relay.receive(full_out)
                                 await self._remember_assistant_turn(full_out)
                                 if self._dashboard:
                                     asyncio.create_task(self._dashboard.broadcast({
@@ -3996,6 +4000,10 @@ class JarvisLive:
         # rather than passed down through every action signature.
         from core import ronda
         self._ronda = asyncio.create_task(ronda.rodar(self))
+        if os.environ.get('DIEF_VALIDATION')!='1':
+            from core.painel_relay import PanelRelay
+            self._painel_relay=PanelRelay(self)
+            self._painel_relay_task=asyncio.create_task(self._painel_relay.run())
         confirm_gate.bind(
             show = self.ui.show_confirm,
             hide = self.ui.hide_confirm,
@@ -4313,6 +4321,14 @@ def main():
     from core.fault_guard import install as guard_faults
     from core.local_data import ROOT as DATA_ROOT
     guard_faults(DATA_ROOT.parent/'logs' if os.environ.get('DIEF_MANAGED_ROOT') else DATA_ROOT/'logs',ui.write_log)
+    managed=os.environ.get('DIEF_MANAGED_ROOT')
+    if managed and os.name=='nt' and os.environ.get('DIEF_VALIDATION')!='1':
+        from core.app_identity import sync_shortcuts
+        from core.branding import ICON
+        def update_shortcuts():
+            try:sync_shortcuts(managed,ICON)
+            except OSError as error:print('[Atalhos]',type(error).__name__)
+        threading.Thread(target=update_shortcuts,name='AtalhosJarvis',daemon=True).start()
 
     def runner():
         ui.wait_for_api_key()

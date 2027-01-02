@@ -264,7 +264,7 @@ class PaginaConexoes(ComFolha):
         if rows==getattr(self,'_rows',None):return
         self._rows=rows
         for row in rows:
-            text,tone=names[row['estado']];account=row['conta'];self.placas[row['id']].por_estado((account or text) if row['estado']=='ligada' else 'Digite o PIN' if account.startswith('Digite o PIN') else 'Grátis · ligar' if row['estado']=='desligada' and conexoes.CATALOGO[row['id']].get('gratis') else text,tone,row['estado']=='ausente')
+            text,tone=names[row['estado']];account=row['conta'];self.placas[row['id']].por_estado((account or text) if row['estado']=='ligada' else 'Grátis · ligar' if row['estado']=='desligada' and conexoes.CATALOGO[row['id']].get('gratis') else text,tone,row['estado']=='ausente')
         self.filtrar()
 
     def filtrar(self):
@@ -287,19 +287,11 @@ class PaginaConexoes(ComFolha):
         self.recado.setText((f"{count} {'IAs somam' if count>1 else 'IA soma'} com o Gemini. Quando uma fica sem cota, a próxima assume sozinha." if count else 'Só o Gemini por enquanto. Cada IA grátis que você ligar aumenta o estoque; quando uma cansa, a próxima assume sozinha.')+(' Grátis que ainda dá para ligar: '+', '.join(now['faltam'])+'.' if now['faltam'] else ''));self.recado.show()
 
     def ligou(self,identifier,account):
-        """Avisa a conversa e, na primeira chave, oferece levar tudo na conta."""
+        """Avisa a conversa e antecipa a próxima consulta à conta."""
         item=conexoes.CATALOGO[identifier];speak=getattr(getattr(self.hub.window,'_jarvis_ui',None),'on_connection_ready',None)
         if callable(speak):speak(f"[CONEXÃO PRONTA] {item['nome']} acabou de ser ligado{' ('+account+')' if account else ''}. {item['para']} Diga em uma frase curta que está pronto e dê um exemplo do que a pessoa já pode pedir.")
-        from core.nuvem import desligada,nuvem
-        try:now=nuvem().estado()
-        except Exception:return
-        if item['jeito']!='auto' and not desligada() and not now['pin'] and not now.get('trancados') and not getattr(PaginaConexoes,'_ofereceu',False):
-            PaginaConexoes._ofereceu=True;QTimer.singleShot(1500,self._oferecer_pin)
-
-    def _oferecer_pin(self):
-        if not self.isVisible():return
-        from core.nuvem_ui import PinCard
-        PinCard(self.window()).exec();self.faixa.refresh()
+        sync=getattr(self.hub.window,'_account_sync',None)
+        if sync is not None:sync.nudge()
 
     def refresh(self):
         """A janela chama a cada segundo; quatro bastam para o que muda sozinho."""

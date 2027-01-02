@@ -1,5 +1,12 @@
 # Historico
 
+## 2.0.1 — Dief JARVIS 2.0
+
+- Dief JARVIS usa o novo ícone no EXE e nos atalhos do Windows. O atualizador reconhece instalações do canal 1.0 e conserva seus perfis.
+- Reúne a abertura, o Astral, a Forja por voz, os fixados e os ajustes de vídeo da revisão 2.13 com a integração do Painel.
+- Restaura o chat remoto, a sessão única por conta, o estado das conexões e o backup da conta sem exigir um PIN novo.
+- Mantém a verificação do Windows Defender e a confirmação de administrador do Windows no fluxo de abertura.
+
 ## 2.13.0 - Sessao com fim e recomeco, Astral com forma propria e so voz na Forja
 
 ### Entrada e sessao
@@ -35,7 +42,7 @@
 ### Entrada
 - Tela cheia desde o primeiro quadro. O inicializador se dissolve na cena: nao fica mais uma janela por cima.
 - Quatro segundos de verificacao com a cena no ar (versao nova, voz, memoria e conexoes) antes da abertura.
-- Arrastar arquivos para o Jarvis segue disponível. Os programas abertos por ele usam as permissões da pessoa.
+- A abertura pede confirmação de administrador. Os programas abertos pelo Jarvis usam as permissões da pessoa.
 - Abertura refeita: o retrato da conta se parte em hexagonos 3D que viram o holograma; um tunel de luz traz
   a palavra em blocos que travam no lugar; tudo implode e o dia nasce. As pecas sao preparadas antes.
 

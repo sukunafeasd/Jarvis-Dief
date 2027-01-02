@@ -43,7 +43,7 @@ class BrandingTests(unittest.TestCase):
         from core import app_identity
         with patch.object(app_identity.ctypes.windll.shell32,'SetCurrentProcessExplicitAppUserModelID',return_value=0) as register:
             self.assertTrue(app_identity.register_windows_identity())
-            register.assert_called_once_with('DIEF.JARVIS.Desktop')
+            register.assert_called_once_with('DIEF.JARVIS.Stable')
 
     def test_distinct_star_buttons_keep_keyboard_and_tooltip(self):
         buttons=[StarButton('Configurações',5),StarButton('Controles',4)]

@@ -1,8 +1,8 @@
 """Identidade visual local do DIEF JARVIS, sem recursos externos."""
 import math
 from pathlib import Path
+from core.app_identity import NAME
 
-NAME = 'DIEF JARVIS'
 ROOT = Path(__file__).resolve().parent.parent
 ICON = ROOT / 'config' / 'dief-jarvis.ico'
 PNG = ROOT / 'config' / 'dief-jarvis.png'
@@ -25,6 +25,14 @@ def ensure_fonts():
 def build_icon(out_path=ICON):
     from PIL import Image, ImageDraw, ImageFilter
     out_path = Path(out_path)
+    if PNG.is_file():
+        with Image.open(PNG) as reference:
+            image=reference.convert('RGBA')
+        out_path.parent.mkdir(parents=True,exist_ok=True)
+        image.save(out_path,format='ICO',sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])
+        if out_path.with_suffix('.png')!=PNG:
+            image.save(out_path.with_suffix('.png'))
+        return True
     size = 1024
     image = Image.new('RGBA', (size, size))
     draw = ImageDraw.Draw(image)

@@ -101,14 +101,16 @@ class PanelAccount:
             if changed:self.person=person;self._save()
             return changed
 
-    def renew(self,token):
+    def renew(self,token,*,expected_token=None):
         with self.lock:
-            if self.connected and token and token!=self.token:self._keep(token)
+            if not self.connected or (expected_token is not None and expected_token!=self.token):return False
+            if token and token!=self.token:self._keep(token)
+            return True
 
-    def expire(self,reason=''):
+    def expire(self,reason='',*,expected_token=None):
         with self.lock:
-            if self.state!='conectada':return
-            self.state='expirada';self.reason=str(reason)[:300];self._keep('');self._save()
+            if self.state!='conectada' or (expected_token is not None and expected_token!=self.token):return False
+            self.state='expirada';self.reason=str(reason)[:300];self._keep('');self._save();return True
 
     def leave(self):
         """Sair esquece a sessao e o perfil; os dados da pessoa seguem guardados para quando ela voltar."""
