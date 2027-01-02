@@ -1,11 +1,14 @@
-# DIEF JARVIS 2.3
+# Dief JARVIS
 
 Assistente desktop em portugues para Windows 10/11 x64, com interface espacial,
 nucleo holografico, voz, memoria local e integracoes configuradas pelo usuario.
 
-> **Usa a 2.1.0 ou a 2.1.1?** Esses instaladores nao conseguem se conectar e nao se
-> atualizam sozinhos. Baixe o instalador novo e abra-o na mesma conta do Windows:
-> ele encontra a instalacao, oferece a atualizacao e mantem contas e memoria.
+A ramificação `main` é o ponto de partida para desenvolver sobre a linha oficial
+2.0. A versão publicada e suas notas ficam no
+[canal estável](https://github.com/sukunafeasd/Jarvis-Dief/releases/latest).
+
+Quem ainda usa o instalador antigo 2.1.0 ou 2.1.1 pode baixar o instalador do
+canal estável e abri-lo na mesma conta do Windows para migrar.
 
 Veja o [historico de alteracoes](CHANGELOG.md) e a
 [matriz de verificacao](docs/2.2.0/MATRIZ.md).
@@ -39,7 +42,7 @@ A primeira preparacao precisa de internet, cerca de 3 GB livres e alguns minutos
 Nao e necessario instalar Python manualmente.
 
 O programa cria um atalho DIEF JARVIS e organiza a instalacao em
-`%LOCALAPPDATA%\DIEF JARVIS`:
+`%LOCALAPPDATA%\DIEF JARVIS Estável`:
 
 | Pasta | Conteudo |
 | --- | --- |
@@ -76,6 +79,9 @@ e da disponibilidade desses servicos.
 ## Desenvolver
 
 Com Python 3.12, execute `python launch.py` para preparar o ambiente local.
+Para trabalhar na integração de conta, presença e backup com o Painel Dief,
+use também o repositório [Painel-Dief](https://github.com/sukunafeasd/Painel-Dief)
+na ramificação `main`. O front-end e a API de integração ficam em `site/`.
 O fluxo de codigo-fonte nao faz instalacao do runtime oficial nem atualiza o
 clone automaticamente. Consulte `docs/DISTRIBUICAO-1.0.md` para empacotar e
 publicar versoes assinadas.
