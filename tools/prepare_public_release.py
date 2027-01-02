@@ -10,10 +10,10 @@ DIRECTORIES=('actions','core','dashboard','docs','plugins','tests','tools','.git
 ROOT_FILES=('.gitignore','.gitattributes','LICENSE','NOTICE.md','VERSION.json','CHANGELOG.md','README.md','main.py','ui.py','setup.py','requirements.txt','requirements-win.lock','requirements-win.json','requirements-essencial.txt','requirements-extensions.txt','desktop_launcher.py','launch.py','INICIAR-JARVIS.cmd','LEIA-ME.md')
 CONFIG_FILES=('__init__.py','defaults.json','dief-jarvis.ico','dief-jarvis.png','jarvis.ico')
 VALIDATION_FILES=('essential-plugins-guide.md','settings-connections-pass.md')
-EXTENSIONS={'.py','.mjs','.js','.cjs','.html','.css','.json','.md','.txt','.obj','.png','.ico','.svg','.jpg','.jpeg','.webp','.woff2','.ttf','.pack','.dm3d','.whl','.cmd','.yml','.yaml','.ps1'}
+EXTENSIONS={'.py','.mjs','.js','.cjs','.html','.css','.json','.md','.txt','.obj','.png','.ico','.svg','.jpg','.jpeg','.webp','.woff2','.opus','.ttf','.pack','.dm3d','.whl','.cmd','.yml','.yaml','.ps1'}
 
 # Arquivos binarios: sem auditoria de texto e sem troca de fim de linha.
-BINARY=('.png','.ico','.jpg','.jpeg','.webp','.woff2','.ttf','.pack','.dm3d','.whl')
+BINARY=('.png','.ico','.jpg','.jpeg','.webp','.woff2','.opus','.ttf','.pack','.dm3d','.whl')
 
 
 def candidates(source):
@@ -46,8 +46,8 @@ def private_literals(source):
 
 def audit(source,files,private=(),allow_document_paths=False):
     findings=[]
-    required_scene=('core/spatial/index.html','core/spatial/space.html',
-        'core/spatial/viewer.mjs','core/spatial/space.mjs',
+    required_scene=('core/spatial/index.html','core/spatial/palco.html','core/spatial/palco/despertar.mjs','core/spatial/palco/som/abertura.opus',
+        'core/spatial/viewer.mjs','core/spatial/palco/main.mjs',
         'core/spatial/palco.html','core/spatial/palco/ponte.mjs','core/spatial/palco/dados.mjs','core/spatial/palco/temas.json',
         'resources/entrada/nucleo.pack','resources/entrada/fundo.jpg','resources/temas/fontes/ChakraPetch.ttf',
         'core/spatial/vendor/package/build/three.module.js',

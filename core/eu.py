@@ -168,12 +168,15 @@ def normal(player):
 
 def modo(player,said):
     text=plain(said)
+    from core import exploracao
+    state=player._win._environment;target=exploracao.destino(said,state.override=='exploration',state.planet)
+    if target:return exploracao.ir(player,target)
     if any(word in text for word in ('normal','padrao','tudo','comeco','inicio')) or text in ('','voltar','volta'):return normal(player)
     if any(word in text for word in ('astral','espectro','flutu','fora')):presenca.enter(player);return _confere(player,lambda s:s['modo']=='astral','Não consegui entrar no modo Astral.',6)
     if any(word in text for word in ('painel','base','janela','dentro')):return voltar(player)
     if any(word in text for word in ('descans','repous','dorm','sono')):player.control_interface('rest','on');return _confere(player,lambda s:s['repouso'],'Não entrei em repouso.')
     if 'acord' in text:player.control_interface('rest','off');return _confere(player,lambda s:not s['repouso'],'Continuo em repouso.')
-    if 'explora' in text or 'espaco' in text or 'solar' in text:player.control_interface('environment','exploration');return _confere(player,lambda s:s['exploracao'],'Não abri a exploração.')
+    if 'explora' in text or 'espaco' in text or 'solar' in text:return exploracao.ir(player,exploracao.astro(said) or 'sistema')
     raise ValueError('Modos: normal, painel, astral, descanso, acordar ou exploração.')
 
 
@@ -295,7 +298,15 @@ def comando(p,player=None):
         win=player._win
         if action=='tamanho':return tamanho(player,said or 'menor')
         if action=='mover':return mover(player,said)
-        if action=='modo':return modo(player,said)
+        if action=='modo':
+            # O reflexo ja entendeu o destino; repetir a leitura da frase so abriria margem para erro.
+            if p.get('_explora'):
+                from core import exploracao
+                return exploracao.ir(player,p['_explora'])
+            return modo(player,said)
+        if action=='curiosidade':
+            from core import exploracao
+            count=win._curiosidade=getattr(win,'_curiosidade',0)+1;player.on_gui(lambda:win._stage_run("palco.explora?.acao('outra')"));return {'ok':True,**exploracao.contar(said or win._environment.planet,count)}
         if action=='abrir':return abrir(player,said or 'configuracoes')
         if action=='fechar':return fechar(player,said)
         if action=='tema':return tema(player,said)

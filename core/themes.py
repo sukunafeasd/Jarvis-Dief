@@ -72,12 +72,6 @@ def mix(a,b,t):
     a,b=(_rgb(x) if isinstance(x,str) else x for x in (a,b));return tuple(x+(y-x)*t for x,y in zip(a,b))
 
 
-def with_accent(theme,accent):
-    """O tema padrao com a cor escolhida pela pessoa neste computador."""
-    h,l,s=colorsys.rgb_to_hls(*_rgb(accent));second=colorsys.hls_to_rgb((h+.07)%1,max(.42,l*.78),s)
-    return {**theme,'id':theme['id']+'-'+accent.lstrip('#').lower(),'colors':{**theme['colors'],'accent':accent.lower(),'accent2':_hex(second)}}
-
-
 def _ramp(stops,value):
     for (a,color),(b,other) in zip(stops,stops[1:]):
         if value<=b:return mix(color,other,(value-a)/(b-a) if b>a else 0)
@@ -144,7 +138,7 @@ def skin(text):
     return _skin(text,_state['serial']) if _state['installed'] and text else text
 
 
-PAGES={'presentation.html':(('presentation.html','reference-skin.css','observatory.css'),'cartoes.css'),'forja.html':(('forja.css',),'oficina.css')}
+PAGES={'presentation.html':(('presentation.html','reference-skin.css','observatory.css'),'cartoes.css')}
 
 
 @lru_cache(maxsize=12)

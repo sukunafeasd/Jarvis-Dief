@@ -64,6 +64,10 @@ ATALHOS={'gmail':'https://mail.google.com/mail/u/0/','agenda google':'https://ca
 class SemNavegador(ValueError):pass
 
 
+# So o Spotify pode fazer som: as outras paginas do navegador invisivel ficam mudas.
+CALADO=r'''(()=>{if(/(^|\.)spotify\.com$/.test(location.hostname))return;const p=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){this.muted=true;return p.apply(this,arguments);};document.addEventListener('play',e=>{if(e.target instanceof HTMLMediaElement)e.target.muted=true;},true);const C=window.AudioContext;if(C){const r=C.prototype.resume;window.AudioContext=class extends C{constructor(...a){super(...a);this.suspend();}};C.prototype.resume=function(){return Promise.resolve();};}})()'''
+
+
 def executavel():
     """Edge vem com o Windows; Chrome e Brave tambem servem."""
     if other:=os.environ.get('DIEF_NAVEGADOR'):return other
@@ -110,19 +114,23 @@ TEXTO=r'''()=>{const alvo=[...document.querySelectorAll('[role=dialog],dialog[op
 class Navegador:
     """Uma linha propria com o navegador invisivel; fecha sozinha quando ninguem usa."""
     def __init__(self,perfil=None):
-        self.perfil=Path(perfil or PERFIL);self.loop=None;self.context=None;self.page=None;self.pw=None;self.used=0.;self._start=threading.Lock();self._login=None;self._dialogs=[];self._vistas={};self._recem={};self.passos=[]
+        self.perfil=Path(perfil or PERFIL);self.loop=None;self.context=None;self.page=None;self.pw=None;self.used=0.;self._start=threading.Lock();self._login=None;self._dialogs=[];self._vistas={};self._recem={};self.ultima='';self.passos=[];self._proprias={};self._travas={};self._criando=False;self._presas=set()
 
     # -- linha propria ------------------------------------------------------------
-    def _run(self,work,timeout=60):
+    def _run(self,work,timeout=60,linha=''):
         with self._start:
             if self.loop is None or self.loop.is_closed():
                 ready=threading.Event()
                 def spin():
-                    self.loop=asyncio.new_event_loop();asyncio.set_event_loop(self.loop);self.lock=asyncio.Lock();self.loop.call_soon(ready.set);self.loop.run_forever()
+                    self.loop=asyncio.new_event_loop();asyncio.set_event_loop(self.loop);self._travas={};self._abrindo=asyncio.Lock();self.loop.call_soon(ready.set);self.loop.run_forever()
                 threading.Thread(target=spin,daemon=True,name='NavegadorJarvis').start()
                 if not ready.wait(5):raise ValueError('O navegador do Jarvis não iniciou.')
         async def guarded():
-            async with self.lock:self.used=time.monotonic();return await work()
+            # Cada pagina propria tem a sua fila: ler uma rede nao espera a outra.
+            async with self._travas.setdefault(linha,asyncio.Lock()):
+                self.used=time.monotonic()
+                try:return await work()
+                finally:self.used=time.monotonic()
         future=asyncio.run_coroutine_threadsafe(guarded(),self.loop)
         try:return future.result(timeout)
         except (ValueError,Confirm):raise
@@ -134,6 +142,9 @@ class Navegador:
             raise ValueError('O navegador não concluiu: '+text[:160]) from None
 
     async def _open(self):
+        async with self._abrindo:return await self._abre()
+
+    async def _abre(self):
         """Invisivel, no mesmo perfil do login."""
         if self.context is not None:
             try:
@@ -143,12 +154,12 @@ class Navegador:
         if self._login is not None:raise ValueError('A janela de login está aberta. Termine de entrar primeiro.')
         from playwright.async_api import async_playwright
         exe=executavel();self.perfil.mkdir(parents=True,exist_ok=True);self.pw=self.pw or await async_playwright().start()
-        launch=lambda:self.pw.chromium.launch_persistent_context(str(self.perfil),executable_path=exe,headless=True,locale='pt-BR',viewport={'width':1280,'height':900},user_agent=_agente(exe) if WINDOWS else None,ignore_default_args=['--enable-automation'],args=['--headless=new','--disable-blink-features=AutomationControlled','--mute-audio',*(['--no-sandbox'] if not WINDOWS else [])],accept_downloads=True)
+        launch=lambda:self.pw.chromium.launch_persistent_context(str(self.perfil),executable_path=exe,headless=True,locale='pt-BR',viewport={'width':1280,'height':900},user_agent=_agente(exe) if WINDOWS else None,ignore_default_args=['--enable-automation','--mute-audio'],args=['--headless=new','--do-not-de-elevate','--disable-blink-features=AutomationControlled','--window-position=-32000,-32000',*(['--no-sandbox'] if not WINDOWS else [])],accept_downloads=True)
         try:self.context=await launch()
         except Exception:
             # Perfil preso por uma sobra do navegador: solta e tenta uma vez.
             await asyncio.to_thread(self._liberar);self.context=await launch()
-        self.context.on('close',lambda *_:self._forget());self.context.set_default_timeout(12000);self.page=self.context.pages[0] if self.context.pages else await self.context.new_page();self.context.on('page',self._adopt);self._watch(self.page)
+        self.context.on('close',lambda *_:self._forget());self.context.set_default_timeout(12000);self.page=self.context.pages[0] if self.context.pages else await self.context.new_page();self.context.on('page',self._adopt);self._watch(self.page);await self.context.add_init_script(CALADO)
         await self._trazer()
         self.loop.call_later(60,self._rest);return self.context
 
@@ -159,13 +170,47 @@ class Navegador:
             except Exception:pass
         page.on('dialog',lambda dialog:asyncio.ensure_future(answer(dialog)))
 
-    def _adopt(self,page):self.page=page;self._watch(page)
-    def _forget(self):self.context=None;self.page=None
+    def _adopt(self,page):
+        if not self._criando:self.page=page
+        self._watch(page)
+    def _forget(self):self.context=None;self.page=None;self._proprias.clear();self._presas.clear()
+
+    async def _propria(self,name):
+        """Uma pagina so deste servico: ninguem navega por cima dela."""
+        await self._open();kept=self._proprias.get(name)
+        if kept is None or kept.is_closed():
+            # Pagina parada pesa: das que ninguem usa agora, ficam as tres mais recentes.
+            for old in list(self._proprias)[:-2]:
+                if old in self._presas or (lock:=self._travas.get(old)) and lock.locked():continue
+                page=self._proprias.pop(old)
+                try:await page.close()
+                except Exception:pass
+            self._criando=True
+            try:kept=await self.context.new_page()
+            finally:self._criando=False
+        self._proprias.pop(name,None);self._proprias[name]=kept;return kept
+
+    def soltar(self,name):
+        """Joga fora a pagina deste servico; a proxima vez comeca limpa."""
+        async def work():
+            page=self._proprias.pop(name,None)
+            if page is not None:
+                try:await page.close()
+                except Exception:pass
+        if self.loop and self.context is not None:self._run(work,15,name)
+
+    def livre(self):
+        """Ninguem usando agora?"""
+        return not self._presas and not any(lock.locked() for lock in self._travas.values())
+
+    def segurar(self,name,on=True):
+        """Quem esta tocando musica nao pode ser fechado por falta de uso."""
+        (self._presas.add if on else self._presas.discard)(name)
 
     def _rest(self):
         if self.context is None:return
         from core import ajustes
-        if time.monotonic()-self.used>int(ajustes.valor('descanso'))*60:asyncio.ensure_future(self._close())
+        if not self._presas and time.monotonic()-self.used>int(ajustes.valor('descanso'))*60:asyncio.ensure_future(self._close())
         else:self.loop.call_later(60,self._rest)
 
     async def _close(self):
@@ -223,7 +268,7 @@ class Navegador:
         with socket.socket() as probe:probe.bind(('127.0.0.1',0));port=probe.getsockname()[1]
         # Janela comum, sem marcas de automacao: e o que o Google aceita para login.
         # Sem modo de segundo plano: o Edge ficava vivo depois de fechar, segurando o perfil.
-        self._login=subprocess.Popen([exe,f'--user-data-dir={self.perfil}',f'--remote-debugging-port={port}','--no-first-run','--no-default-browser-check','--no-service-autorun','--disable-background-mode','--disable-sync','--disable-features=msImplicitSignin,msEdgeWelcomePage','--lang=pt-BR','--window-size=520,760','--hide-crash-restore-bubble',*([] if WINDOWS else ['--no-sandbox',*(['--headless=new'] if os.environ.get('DIEF_NAVEGADOR_INVISIVEL') else [])]),'--app='+address],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        self._login=subprocess.Popen([exe,f'--user-data-dir={self.perfil}',f'--remote-debugging-port={port}','--no-first-run','--do-not-de-elevate','--no-default-browser-check','--no-service-autorun','--disable-background-mode','--disable-sync','--disable-features=msImplicitSignin,msEdgeWelcomePage','--lang=pt-BR','--window-size=520,760','--hide-crash-restore-bubble',*([] if WINDOWS else ['--no-sandbox',*(['--headless=new'] if os.environ.get('DIEF_NAVEGADOR_INVISIVEL') else [])]),'--app='+address],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         return self._login,port
 
     def _liberar(self):
@@ -365,7 +410,7 @@ class Navegador:
     async def _ver(self,limite=60,texto=2600):
         page=self.page;items=await page.evaluate(ELEMENTOS);body=await page.evaluate(TEXTO);front=[item for item in items if item['frente']];chosen=front or sorted(items,key=lambda item:(not item['visivel'],item['n']));shown=[]
         for item in chosen[:limite]:item.pop('frente',None);visible=item.pop('visivel',True);shown.append({**item,**({} if visible else {'abaixo':True})})
-        out={'ok':True,'pagina':(await page.title())[:140],'endereco':page.url[:300],'texto':body[:texto],'itens':[f"{item['n']} {item['tipo']}: {item['nome']}"+(f" = {item['valor']}" if item.get('valor') else '')+(' (senha)' if item.get('senha') else '')+(' [ligado]' if item.get('ligado') else '') for item in shown]}
+        self.ultima=page.url if page.url.startswith('http') else self.ultima;out={'ok':True,'pagina':(await page.title())[:140],'endereco':page.url[:300],'texto':body[:texto],'itens':[f"{item['n']} {item['tipo']}: {item['nome']}"+(f" = {item['valor']}" if item.get('valor') else '')+(' (senha)' if item.get('senha') else '')+(' [ligado]' if item.get('ligado') else '') for item in shown]}
         if len(body)>texto:out['tem_mais_texto']=True
         if len(chosen)>limite:out['mais_itens']=len(chosen)-limite
         if self._dialogs:out['aviso_da_pagina']=self._dialogs[:];self._dialogs.clear()
@@ -469,10 +514,13 @@ class Navegador:
             return response.status,response.url,data
         return self._run(work)
 
-    def usar(self,work,timeout=90):
-        """Trabalho proprio de um servico: recebe a pagina."""
-        async def run():await self._open();return await work(self.page,self.context)
-        return self._run(run,timeout)
+    def usar(self,work,timeout=90,propria=''):
+        """Trabalho de um servico: recebe a pagina. Com `propria`, uma so dele, em fila separada."""
+        async def run():
+            if propria:page=await self._propria(propria)
+            else:await self._open();page=self.page
+            return await work(page,self.context)
+        return self._run(run,timeout,propria)
 
 
 def _porta(port):

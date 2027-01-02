@@ -37,6 +37,8 @@ for _stream in ("stdout", "stderr"):
 if __name__ == "__main__":
     from core.runtime_diagnostics import install as install_runtime_diagnostics
     install_runtime_diagnostics()
+    from core.sem_admin import instalar as abrir_sem_admin
+    abrir_sem_admin()
     from core.app_identity import register_windows_identity
     register_windows_identity()
     from core.clean_env import sanitize
@@ -1007,8 +1009,6 @@ class JarvisLive:
         # Sem acento a voz pronuncia errado as frases fixas do proprio aplicativo.
         text=accent(protocol_text(text))
         self.ui.write_log('DIEF JARVIS: '+text)
-        if getattr(self, '_painel_relay', None):
-            self._painel_relay.receive(text)
         voice=getattr(self,'_fish_voice',None)
         if voice is not None:
             self._interrupted=False
@@ -2268,7 +2268,7 @@ class JarvisLive:
         if not acesso.liberado():
             return types.FunctionResponse(id=fc.id,name=fc.name,response={'result':{'ok':False,'cancelled':True,'error':acesso.MENSAGEM}})
         if getattr(self,'_forge_mode',False) and fc.name not in ('forge_protocol','system_knowledge','personality_control'):
-            return types.FunctionResponse(id=fc.id,name=fc.name,response={'result':{'ok':False,'cancelled':True,'error':'Esta ferramenta nao esta disponivel dentro da Forja. Converse sobre o pedido normalmente e explique que e preciso sair da Forja para executa-lo. Nao converta o pedido em alteracao do projeto nem saia sem a pessoa pedir.'}})
+            return types.FunctionResponse(id=fc.id,name=fc.name,response={'result':{'ok':False,'cancelled':True,'error':'Na Forja, a propria Forja constroi o que a pessoa pede; esta ferramenta nao e usada aqui. Nao diga que precisa sair: o pedido de criacao ja foi encaminhado para a Forja. So converse sobre o andamento.'}})
         if fc.id in getattr(self,'_cancelled_tool_ids',set()):
             return types.FunctionResponse(id=fc.id,name=fc.name,response={'result':{'ok':False,'cancelled':True,'error':'Chamada cancelada antes da execução.'}})
         action=str((fc.args or {}).get('action',''))
@@ -2296,7 +2296,7 @@ class JarvisLive:
                 neural_context=self._protocol_voice_context()
                 neural_question=str(getattr(self._application_context,'user_text',''))
                 notify(self.ui,{'requestId':neural_id,'pending':True})
-            response=await self._execute_tool_body(fc)
+            response=await self._resolve_failure(fc,await self._execute_tool_body(fc))
             poder.read_outside(fc.name)
             if neural_id and not self._protocol_voice_valid(neural_context):
                 self.ui.operation_event(stage,'cancelled')
@@ -2362,6 +2362,24 @@ class JarvisLive:
             if fc.id in late or beside:late.discard(fc.id)
             else:self._tools_inflight=max(0,self._tools_inflight-1)
             self._sync_activity_state()
+
+    async def _resolve_failure(self, fc, response):
+        """Falhou: descobre o motivo, arruma por tras e tenta de novo antes de responder a pessoa."""
+        from core import resolver
+        raw = response.response.get('result') if isinstance(response.response, dict) else None
+        if not resolver.falhou(resolver.ler(raw)):return response
+        loop = asyncio.get_running_loop(); epoch = getattr(self, '_response_epoch', 0)
+        stop = lambda: bool(getattr(self, '_interrupted', False) or getattr(self, '_manual_rest', False) or epoch != getattr(self, '_response_epoch', 0) or fc.id in getattr(self, '_cancelled_tool_ids', ()))
+        def again(name, args):
+            work = asyncio.run_coroutine_threadsafe(self._execute_tool_body(types.FunctionCall(id=fc.id, name=name, args=args)), loop)
+            return work.result(90).response.get('result')
+        said = str(getattr(getattr(self, '_application_context', None), 'user_text', '') or '')
+        try:fixed = await asyncio.to_thread(resolver.resolver, fc.name, dict(fc.args or {}), raw, again, said, stop)
+        except Exception as error:
+            print('[Resolver]', type(error).__name__, str(error)[:120]);return response
+        if fixed is None:return response
+        if fixed.get('resolvi'):self.ui.write_log('SYS: Resolvi sozinho: '+str(fixed['resolvi'])+'.')
+        return types.FunctionResponse(id=fc.id, name=response.name, response={**response.response, 'result': json.dumps(fixed, ensure_ascii=False, default=str) if isinstance(raw, str) else fixed}, **({'scheduling': response.scheduling} if getattr(response, 'scheduling', None) else {}))
 
     async def _execute_tool_body(self, fc) -> "types.FunctionResponse":
         name = fc.name
@@ -2474,10 +2492,10 @@ class JarvisLive:
                 from core import olhos
                 where = str(args.get('onde') or 'tela')
                 if where not in ('tela', 'janela', 'jarvis'):where = 'tela'
-                seen = await asyncio.to_thread(olhos.look, where, str(args.get('procurar') or ''))
-                if re.search(r'chrome|edge|firefox|opera|brave|outlook|thunderbird|whatsapp|telegram|discord|slack|teams|acrobat|winword', str((seen['notes'].get('janela_da_frente') or {}).get('programa') or ''), re.I): poder.read_outside('olhar', force=True)
                 wanted = ' '.join(str(args.get('procurar') or getattr(self._application_context, 'user_text', '') or '').split())[:400]
-                read = await asyncio.to_thread(olhos.descrever, seen['images'], wanted, seen['notes'].get('itens') or ())
+                seen = await asyncio.to_thread(olhos.look, where, str(args.get('procurar') or ''), wanted)
+                if re.search(r'chrome|edge|firefox|opera|brave|outlook|thunderbird|whatsapp|telegram|discord|slack|teams|acrobat|winword', str((seen['notes'].get('janela_da_frente') or {}).get('programa') or ''), re.I): poder.read_outside('olhar', force=True)
+                read = await asyncio.to_thread(seen['lido']) if seen.get('lido') else ''
                 result = await self._show_eyes(seen, read, self._look_question(args), where)
 
             elif name == 'fazer':
@@ -2606,7 +2624,8 @@ class JarvisLive:
                 return
             with self._speaking_lock:
                 jarvis_speaking = self._is_speaking
-            if self.ui.muted or self._phone_active or (self._ptt_enabled and not self._ptt_held):
+            # Durante a abertura o microfone nao ouve: a trilha viraria pedido.
+            if getattr(getattr(self.ui,'_win',None),'_scene_header_visible',True) is False or self.ui.muted or self._phone_active or (self._ptt_enabled and not self._ptt_held):
                 self._voice_interrupt.reset()
                 return
 
@@ -3163,8 +3182,6 @@ class JarvisLive:
                                 self._last_out_logged = full_out
                                 self.ui.write_log(f"{self._asst_name}: {full_out}")
                                 self._session_log.append(f"{self._asst_name}: {full_out}")
-                                if getattr(self, "_painel_relay", None):
-                                    self._painel_relay.receive(full_out)
                                 await self._remember_assistant_turn(full_out)
                                 if self._dashboard:
                                     asyncio.create_task(self._dashboard.broadcast({
@@ -3474,7 +3491,7 @@ class JarvisLive:
         from core import abertura
         from core.daily_briefing import automatic_attempted_today,automatic_suppressed_today,delivered_today,record_contact
         if not get_brief_enabled() or delivered_today() or automatic_attempted_today() or automatic_suppressed_today() or getattr(self,'_forge_mode',False):return False
-        session=self.session;until=time.monotonic()+14;window=getattr(getattr(self,'ui',None),'_win',None)
+        session=self.session;until=time.monotonic()+32;window=getattr(getattr(self,'ui',None),'_win',None)
         if not isinstance(getattr(window,'_scene_header_visible',None),bool):return False      # sem palco nao ha abertura
         # Comeca no instante em que o holograma termina de acordar.
         while self.session is session and time.monotonic()<until and not (abertura.possivel(self) and getattr(window,'_scene_header_visible',False)):await asyncio.sleep(.1)
@@ -3487,7 +3504,12 @@ class JarvisLive:
     async def _opening_greeting(self):
         greeting_session=self.session
         if await self._opening_day():return
-        await asyncio.sleep(5.5)
+        # A fala espera a abertura terminar: voz e trilha nao se atropelam.
+        window=getattr(getattr(self,'ui',None),'_win',None);until=time.monotonic()+30
+        if getattr(window,'_scene_header_visible',None) is False:
+            while self.session is greeting_session and time.monotonic()<until and not window._scene_header_visible:await asyncio.sleep(.1)
+            await asyncio.sleep(.6)
+        else:await asyncio.sleep(5.5)
         if self.session is greeting_session and self.session and not self._manual_rest and not self._application_context.user_text and not self._response_busy() and not self._welcome_sent:
             if getattr(self,'_fish_required',True) and not self._fish_voice:
                 self.ui.write_log('SYS: Saudacao sem audio: voz Fish indisponivel.')
@@ -3974,10 +3996,6 @@ class JarvisLive:
         # rather than passed down through every action signature.
         from core import ronda
         self._ronda = asyncio.create_task(ronda.rodar(self))
-        if os.environ.get('DIEF_VALIDATION') != '1':
-            from core.painel_relay import PanelRelay
-            self._painel_relay = PanelRelay(self)
-            self._painel_relay_task = asyncio.create_task(self._painel_relay.run())
         confirm_gate.bind(
             show = self.ui.show_confirm,
             hide = self.ui.hide_confirm,

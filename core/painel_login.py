@@ -18,11 +18,11 @@ DRESS='''(()=>{
  const css=__CSS__;const sheet=new CSSStyleSheet();sheet.replaceSync(css);
  document.adoptedStyleSheets=[...document.adoptedStyleSheets,sheet];
  let seen=false;const look=()=>{const card=document.querySelector('.dief-login-panel');
-  if(card)seen=true;else if(seen)document.documentElement.classList.add('jarvis-entrou');};
+  if(card){if(!seen)document.documentElement.classList.add('jarvis-pronto');seen=true;}else if(seen)document.documentElement.classList.add('jarvis-entrou');};
  new MutationObserver(look).observe(document,{childList:true,subtree:true});
 })();'''
 CSS='''html,body,#root,.dief-bg-grad,.dief-login-page{background:transparent!important}
-:root.jarvis-entrou body{visibility:hidden!important}
+:root.jarvis-entrou body,:root:not(.jarvis-pronto) body{visibility:hidden!important}
 .dief-login-page{padding:24px!important;scrollbar-width:none}
 .dief-login-page:before,.dief-login-page>:not(.dief-login-panel),.dief-login-remember,.dief-login-desktop{display:none!important}
 .dief-login-panel [data-testid=login-submit]{margin-top:18px!important}

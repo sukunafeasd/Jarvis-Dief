@@ -67,7 +67,6 @@ body.limpo{background:transparent}
 .saudacao[data-on=fim] span{opacity:1;filter:none;transform:none}
 @media(max-width:980px){.entrada{grid-template-columns:minmax(0,470px);justify-content:center;align-content:end}.entrada h2{margin:0 0 8px;font-size:34px;max-width:none}}
 @media(prefers-reduced-motion:reduce){.cartao::before,.entrada h2 b,.espera::after{animation:none}.cartao{transform:none}}
-.veu{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;z-index:50}
 .placas{position:absolute;inset:0;pointer-events:none;transform-style:preserve-3d}
 .placa{--b:0;position:absolute;left:0;top:0;box-sizing:border-box;width:max-content;max-width:min(330px,40vw);padding:18px 20px;border:0;text-align:left;font:inherit;color:var(--text);pointer-events:auto;border-radius:var(--r-card);corner-shape:var(--canto);background:var(--textura),linear-gradient(150deg,color-mix(in srgb,var(--accent) 13%,transparent),transparent 45%),color-mix(in srgb,var(--bg2) 78%,transparent);backdrop-filter:blur(10px);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 30%,transparent),inset 0 1px 0 color-mix(in srgb,var(--text) 26%,transparent),0 22px 60px -24px #000,0 0 44px -14px color-mix(in srgb,var(--accent) 65%,transparent);clip-path:inset(calc((1 - var(--b))*100%) -40px -60px -40px);will-change:transform}
 .placa .varre{position:absolute;left:0;right:0;top:calc((1 - var(--b))*100%);height:2px;background:linear-gradient(90deg,transparent,var(--text),transparent);opacity:calc((1 - var(--b))*1.6);box-shadow:0 0 18px 3px var(--accent)}

@@ -1,5 +1,5 @@
 """Ferramentas que a propria conversa executa: a visao manda imagem, e a tarefa longa corre ao lado."""
-OLHAR={'name':'olhar','description':'Seus olhos. Captura o que está na tela do computador (mesmo com você na frente), a sua própria tela ou a câmera, e devolve a imagem com os botões, ícones e textos NUMERADOS. Use antes de clicar, marcar ou responder sobre algo que está na tela, e sempre que disserem "olha isso", "o que é isso", "tem erro aí?".',
+OLHAR={'name':'olhar','description':'Seus olhos. Captura o que está na tela do computador (mesmo com você na frente), a sua própria tela ou a câmera, com botões e textos NUMERADOS. Use quando disserem "olha isso", "o que é isso", "tem erro aí?". Para só clicar ou marcar não precisa: agir e marcar olham sozinhos.',
     'parameters':{'type':'OBJECT','properties':{
         'onde':{'type':'STRING','enum':['tela','janela','jarvis','camera'],'description':'tela: o monitor (padrão). janela: só a janela da frente, com mais detalhe. jarvis: você mesmo.'},
         'procurar':{'type':'STRING','description':'O que a pessoa quer saber ou o que você procura.'}},'required':[]}}

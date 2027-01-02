@@ -31,7 +31,7 @@ COMPONENTS={
     'memory':('memory/memory_manager.py','Fatos locais, busca, gravação atômica e resumos independentes da IA.'),
     'context':('core/application_context.py','App ativo, listas/seleções recentes e prevenção de envios duplicados.'),
     'tools':('core/action_loader.py','Descoberta de ferramentas e execução de handlers registrados.'),
-    'providers':('core/llm_client.py','Adaptadores de provedores; não é o armazenamento de memória.'),
+    'providers':('core/servicos/cerebros.py','As IAs ligadas, gratuitas e pagas, e a troca entre elas; não é o armazenamento de memória.'),
     'visuals':('core/visual_library.py','Receitas locais de símbolos e composições visuais seguras.'),
     'environment':('core/environment_director.py','Observatorio espacial: entrada, foco, exploracao planetaria e reacoes aos estados reais.'),
     'powershell':('core/powershell_service.py','Diagnósticos de leitura diretos; qualquer outro comando aparece na tela e espera a confirmação da pessoa.'),

@@ -3,6 +3,7 @@ import json
 from urllib.parse import unquote
 from PyQt6.QtCore import QRect,QTimer,Qt,pyqtSignal
 from PyQt6.QtGui import QColor
+from PyQt6.QtWebEngineCore import QWebEngineSettings
 from core import themes
 from core.spatial_view import SpatialCoreView
 
@@ -28,6 +29,8 @@ class StageView(SpatialCoreView):
         super().__init__(parent,'palco.html',query=(('so=tela&q=2' if solo=='tela' else 'so=nucleo&q=1') if solo else 'staged=1'+pace)+colors+'&tema='+theme['id'].partition('-')[0])
         self.page().setBackgroundColor(QColor('transparent') if solo else QColor(themes.current()['colors']['bg']))
         self.page().urlChanged.connect(self._message)
+        # A trilha da entrada comeca sozinha, sem esperar um clique.
+        self.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture,False)
         self.ready.connect(self._flush);self.wear(themes.current());themes.on_change(self.wear)
 
     def _message(self,url):

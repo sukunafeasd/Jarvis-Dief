@@ -56,10 +56,17 @@ def application_files(source):
     from tools.prepare_public_release import candidates
     development_directories = {'tests', 'docs', 'validation', '.github'}
     # Os quadros do instalador viajam dentro do EXE; o aplicativo nao os usa.
-    development_files = {'.gitignore', '.gitattributes', 'resources/entrada/matrix.pack'}
-    return [path for path in candidates(source)
-            if path.parts[0] not in development_directories
-            and path.as_posix() not in development_files]
+    development_files = {'.gitignore', '.gitattributes', 'resources/entrada/matrix.pack', 'PUBLIC-RELEASE.json',
+                         # A cena antiga de planetas, que o palco substituiu.
+                         'core/spatial/space.html', 'core/spatial/space.mjs', 'core/spatial/solar-system.mjs'}
+    # Das ferramentas de desenvolvimento, o aplicativo so chama estas duas.
+    used_tools = {'tools/research_worker.py', 'tools/provision_browser_runtime.py'}
+    def needed(path):
+        name = path.as_posix()
+        if path.parts[0] in development_directories or name in development_files: return False
+        if path.parts[0] == 'tools': return name in used_tools
+        return not (name.startswith('core/spatial/assets/') and name.endswith('-sss.json'))
+    return [path for path in candidates(source) if needed(path)]
 
 
 def runtime_files(root):
@@ -231,7 +238,7 @@ def main():
             '--distpath',str(output),'--workpath',str(work),'--specpath',str(work),
             '--paths',str(source),'--add-data',str(source/'config/dief-jarvis.ico')+os.pathsep+'config',
             '--add-data',str(source/'core/spatial/assets/deep-space.png')+os.pathsep+'core/spatial/assets',
-            *(value for name in ('matrix.pack','matrix.jpg','logo.png','ChakraPetch.ttf','Exo2.ttf','ShareTechMono.ttf') for value in ('--add-data',str(source/'resources/entrada'/name)+os.pathsep+'resources/entrada')),
+            *(value for name in ('matrix.pack','matrix.jpg','nucleo.pack','fundo.jpg','logo.png','ChakraPetch.ttf','Exo2.ttf','ShareTechMono.ttf') for value in ('--add-data',str(source/'resources/entrada'/name)+os.pathsep+'resources/entrada')),
             '--add-data',str(source/'core/spatial/palco/temas.json')+os.pathsep+'core/spatial/palco',
             *(value for name in EXCLUDED for value in ('--exclude-module',name)),str(source/'desktop_launcher.py')]
         subprocess.run(command,check=True,cwd=source)

@@ -25,16 +25,29 @@ def _config():
     except Exception:return {}
 
 
-def compatible():
-    """Modo de compatibilidade, para quando o driver pisca em tela cheia."""
-    return _config().get('video_compativel') is True
+def modo():
+    """'compativel' (padrao), 'estavel' ou 'direto'.
+
+    Por padrao o Qt troca os quadros direto com a placa (flip). Numa janela do tamanho da tela o
+    Windows promove isso a um plano proprio, e ai G-Sync/FreeSync, sobreposicoes e janelas
+    semitransparentes piscam preto. No modo estavel e o proprio Windows que compoe cada quadro;
+    no compativel, alem disso, a composicao direta e desligada de vez, o que elimina a piscada
+    preta mesmo com outra janela por cima. E o padrao porque a piscada incomoda mais que o custo.
+    """
+    config=_config();value=config.get('video_modo')
+    if value in MODOS:return value
+    return 'estavel' if config.get('video_compativel') is False else 'compativel'
+
+
+MODOS=('estavel','compativel','direto')
+SEM_TROCA='QT_D3D_NO_FLIP'
 
 
 def prepare():
     if os.name!='nt':return
     flags=os.environ.get('QTWEBENGINE_CHROMIUM_FLAGS','');wanted=FLAGS
-    if compatible():
-        os.environ.setdefault('QT_D3D_NO_FLIP','1');wanted+=('--disable-direct-composition',)
+    if modo()!='direto':os.environ.setdefault(SEM_TROCA,'1')
+    if modo()=='compativel':wanted+=('--disable-direct-composition',)
     for flag in wanted:
         if flag not in flags.split():flags=(flags+' '+flag).strip()
     os.environ['QTWEBENGINE_CHROMIUM_FLAGS']=flags
@@ -60,6 +73,14 @@ def prefer_fast_gpu():
     except (OSError,AttributeError,ImportError):pass
 
 
+class transparente:
+    """Janela de vidro precisa da troca direta: e so com ela que o Windows respeita a transparencia.
+    O Qt le a escolha quando cria a janela; aqui ela muda so durante esse instante."""
+    def __enter__(self):self.antes=os.environ.pop(SEM_TROCA,None);return self
+    def __exit__(self,*_):
+        if self.antes is not None:os.environ[SEM_TROCA]=self.antes
+
+
 def steady_window(window):
     """Uma borda de um ponto impede o Windows de tratar a tela cheia como exclusiva."""
     if os.name!='nt':return False
@@ -73,6 +94,53 @@ def steady_window(window):
         user.SetWindowLongW(handle,-16,ctypes.c_long(style|border).value);user.SetWindowPos.argtypes=(wintypes.HWND,wintypes.HWND,*(ctypes.c_int,)*4,wintypes.UINT)
         return bool(user.SetWindowPos(handle,None,0,0,0,0,0x0001|0x0002|0x0004|0x0010|0x0020))
     except (OSError,AttributeError,ValueError):return False
+
+
+def _dwm(window,attribute,value):
+    import ctypes
+    from ctypes import wintypes
+    data=ctypes.c_int(value);return ctypes.windll.dwmapi.DwmSetWindowAttribute(wintypes.HWND(int(window.winId())),attribute,ctypes.byref(data),4)==0
+
+
+def _na_pintura(widget,depois):
+    """Chama `depois` uma vez, na primeira pintura de `widget`."""
+    from PyQt6.QtCore import QEvent,QObject
+    class Vigia(QObject):
+        def eventFilter(self,_,event):
+            if event.type()==QEvent.Type.Paint:widget.removeEventFilter(self);self.deleteLater();depois()
+            return False
+    widget.installEventFilter(Vigia(widget))
+
+
+def sem_piscar(window,mostrar,espera=150,pintura=None):
+    """Mostra a janela ja pintada. Sem isto o Windows exibe um quadro preto antes do primeiro
+    desenho da cena: aqui ele compoe a janela escondida (DWMWA_CLOAK) e so depois a revela.
+    Com `pintura`, quem manda revelar e a primeira pintura dele, demore o que demorar."""
+    from PyQt6.QtCore import QTimer
+    hidden=False
+    from core import cacador
+    cacador.marcar('mostrar '+(window.windowTitle() or type(window).__name__))
+    if os.name=='nt':
+        try:_dwm(window,3,1);hidden=_dwm(window,13,1)       # 3: sem a animacao de abrir do proprio Windows
+        except (OSError,AttributeError,ValueError,RuntimeError):hidden=False
+    from PyQt6.QtCore import Qt
+    from contextlib import nullcontext
+    glass=window.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+    try:
+        with transparente() if glass else nullcontext():mostrar()
+        # Pinta ja, antes dos outros trabalhos que esperam na fila.
+        try:window.repaint()
+        except (AttributeError,RuntimeError):pass
+    finally:
+        if hidden:
+            def reveal():
+                try:_dwm(window,13,0)
+                except (OSError,AttributeError,ValueError,RuntimeError):pass
+            # O segundo aviso e so garantia: uma janela escondida para sempre seria pior que uma piscada.
+            if pintura is not None:_na_pintura(pintura,lambda:QTimer.singleShot(60,reveal))
+            else:QTimer.singleShot(espera,reveal)
+            QTimer.singleShot(1500,reveal)
+    return hidden
 
 
 # -- o que a cena mediu ------------------------------------------------------
@@ -93,10 +161,20 @@ def learned():
     return value if type(value) is int and 0<=value<=6 else None
 
 
+def anotar(text):
+    """Uma linha no registro de video."""
+    try:
+        path=_folder()/'video.log';path.parent.mkdir(parents=True,exist_ok=True)
+        with path.open('a',encoding='utf-8') as stream:stream.write(datetime.now().isoformat(timespec='seconds')+' '+str(text)[:300]+'\n')
+    except OSError:pass
+
+
 def record(data):
     """Guarda a medicao. Devolve uma linha para Atividade quando ha algo a dizer."""
     reason=str(data.get('motivo') or '')[:20];card=str(data.get('placa') or '')[:160];marks=data.get('marcas') if isinstance(data.get('marcas'),dict) else {}
     line=f"{datetime.now().isoformat(timespec='seconds')} {reason} nivel={data.get('nivel')}({data.get('i')}) fps={data.get('fps')} placa_ms={data.get('gpu')} pior_ms={data.get('pior')} quedas={data.get('quedas')} tela={data.get('tela')} marcas={json.dumps(marks)} {card}"
+    from core import cacador
+    cacador.marcar('qualidade '+reason+' '+str(data.get('i')))
     try:
         path=_folder()/'video.log';path.parent.mkdir(parents=True,exist_ok=True)
         if path.exists() and path.stat().st_size>256*1024:path.replace(path.with_suffix('.1.log'))
@@ -115,7 +193,7 @@ def report(lines=30):
     import platform
     try:recent=(_folder()/'video.log').read_text(encoding='utf-8').splitlines()[-lines:]
     except OSError:recent=['Sem medições ainda.']
-    return '\n'.join([f'Jarvis {VERSION} | {platform.platform()} | compatibilidade {"ligada" if compatible() else "desligada"}',summary(),*recent])
+    return '\n'.join([f'Jarvis {VERSION} | {platform.platform()} | vídeo {modo()}',summary(),*recent])
 
 
 def first_today():

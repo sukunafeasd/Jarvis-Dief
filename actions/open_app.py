@@ -97,7 +97,8 @@ def _launch_windows(app_name: str) -> bool:
         if candidate.is_file():
             binary = str(candidate)
     if binary:
-        subprocess.Popen([binary], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        from core.sem_admin import lancar
+        lancar([binary])
         return True
     if app_name == 'ms-settings:':
         os.startfile(app_name)

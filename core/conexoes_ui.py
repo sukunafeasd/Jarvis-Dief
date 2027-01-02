@@ -209,7 +209,7 @@ class FolhaConexao(Folha):
             if self.item['jeito']=='janela':self._button('Copiar diagnóstico','clipboard-paste',self._diagnostico)
 
 
-def falta_algo(item):return bool([key for key,*_ in item.get('campos',()) if key!='nome'])
+def falta_algo(item):return bool([key for key,*_ in item.get('campos',()) if key not in ('nome','modelo')])
 
 
 class PaginaConexoes(ComFolha):
@@ -264,17 +264,27 @@ class PaginaConexoes(ComFolha):
         if rows==getattr(self,'_rows',None):return
         self._rows=rows
         for row in rows:
-            text,tone=names[row['estado']];account=row['conta'];self.placas[row['id']].por_estado((account or text) if row['estado']=='ligada' else 'Digite o PIN' if account.startswith('Digite o PIN') else text,tone,row['estado']=='ausente')
+            text,tone=names[row['estado']];account=row['conta'];self.placas[row['id']].por_estado((account or text) if row['estado']=='ligada' else 'Digite o PIN' if account.startswith('Digite o PIN') else 'Grátis · ligar' if row['estado']=='desligada' and conexoes.CATALOGO[row['id']].get('gratis') else text,tone,row['estado']=='ausente')
         self.filtrar()
 
     def filtrar(self):
         from core.poder import plain
         wanted=plain(self.busca.text());chosen=next((key for key,button in self.filtro.botoes.items() if button.isChecked()),'todas');state={row['id']:row['estado'] for row in conexoes.lista(True)}
+        self._estoque(chosen=='Inteligência' or 'ia' in wanted.split())
         for category,(title,holder,ids) in self.grupos.items():
             some=False
             for key in ids:
                 item=conexoes.CATALOGO[key];show=(chosen=='todas' or chosen=='ligadas' and state[key] in ('ligada','expirou','ligando','falta') or chosen==category) and (not wanted or wanted in plain(item['nome']+' '+item['para']+' '+' '.join(item.get('falas',()))));self.placas[key].setVisible(show);some|=show
             title.setVisible(some);holder.setVisible(some);holder.layout().invalidate();holder.updateGeometry()
+
+    def _estoque(self,show):
+        """Em IA: quantas somam e quais gratuitas ainda faltam. Nas outras, o recado some."""
+        if not show:
+            if getattr(self,'_dizendo',False):self._dizendo=False;self.recado.setText('');self.recado.hide()
+            return
+        from core.servicos import cerebros
+        now=cerebros.resumo();count=len(now['ligadas']);self._dizendo=True
+        self.recado.setText((f"{count} {'IAs somam' if count>1 else 'IA soma'} com o Gemini. Quando uma fica sem cota, a próxima assume sozinha." if count else 'Só o Gemini por enquanto. Cada IA grátis que você ligar aumenta o estoque; quando uma cansa, a próxima assume sozinha.')+(' Grátis que ainda dá para ligar: '+', '.join(now['faltam'])+'.' if now['faltam'] else ''));self.recado.show()
 
     def ligou(self,identifier,account):
         """Avisa a conversa e, na primeira chave, oferece levar tudo na conta."""

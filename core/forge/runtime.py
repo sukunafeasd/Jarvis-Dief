@@ -171,11 +171,6 @@ class ForgeRuntime:
     def status(self):
         return self.snapshot()
 
-    def drain_events(self):
-        with self.gate:
-            result = list(self.events)
-            self.events.clear()
-            return copy.deepcopy(result)
 
     def _call(self, coroutine):
         return self._wait(self._submit(coroutine))

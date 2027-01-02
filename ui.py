@@ -27,7 +27,7 @@ else:
 # paste into bug reports. Silenced here, before Qt initialises its logging.
 # An explicit setting from the user is left alone.
 os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.*=false")
-from core.video import prepare as _steady_video, steady_window
+from core.video import prepare as _steady_video, sem_piscar, steady_window
 _steady_video()
 
 from PyQt6.QtCore import (
@@ -1735,7 +1735,10 @@ class SetupOverlay(_FuiOverlay):
         (self._key_input if self._name_input.text() else self._name_input).setFocus()
 
     def hideEvent(self, event):
-        self._spin.stop(); super().hideEvent(event)
+        # O Qt pode esconder antes de a montagem terminar.
+        spin=getattr(self,"_spin",None)
+        if spin is not None:spin.stop()
+        super().hideEvent(event)
 
     def paintEvent(self, event):
         super().paintEvent(event)
@@ -3322,7 +3325,8 @@ class MainWindow(AccountShell, StageShell, QMainWindow):
         self._spectro_controller=None
         self._spectro_color=lambda:C.PRI
         self._spectro_trail=lambda begin,end,lift:__import__('core.marcas',fromlist=['quadro']).quadro(self).trail(begin,end,lift)
-        QTimer.singleShot(0,self._start_screen_observation)
+        # Depois da primeira pintura: antes dela, cada milissegundo e tela preta.
+        QTimer.singleShot(900,self._start_screen_observation)
         self._forge_runtime=None
         self.on_forge_command=None
         self.on_forge_snapshot=None
@@ -3717,6 +3721,7 @@ class MainWindow(AccountShell, StageShell, QMainWindow):
         self._ultron_timer.timeout.connect(self._poll_ultron)
         self._presentation_audio_sig.connect(self._advance_presentation)
         self._presentation_cancel_sig.connect(self._cancel_presentation)
+        self._presentation_cancel_sig.connect(lambda:getattr(self,'_stage',None) is not None and self._zelador.interrompeu())
         self._presentation_reset_sig.connect(self._presentation_clock.reset)
         self._presentation_reset_sig.connect(self._ultron_clock.reset)
         self._presentation_reset_sig.connect(self._reset_narration_timeline)
@@ -3892,8 +3897,8 @@ class MainWindow(AccountShell, StageShell, QMainWindow):
         if self._opening_veil and not self._opening_veil.released:self._opening_veil.raise_()
         if SpatialCoreView and os.environ.get('QT_QPA_PLATFORM')!='offscreen':
             try:
-                self._space_view = StageView(self._scene_stage, quality=_read_full_config().get('qualidade_3d')) if StageView else SpatialCoreView(self._scene_stage,'space.html')
-                self._space_fallback.setPixmap(QPixmap());self._space_fallback.setStyleSheet('background:#000000;')
+                self._space_view = StageView(self._scene_stage, quality=_read_full_config().get('qualidade_3d'))
+                self._space_fallback.setPixmap(QPixmap());self._space_fallback.setStyleSheet('background:'+themes.current()['colors']['bg']+';')
                 self._space_view.ready.connect(self._start_environment)
                 self._space_view.ultron_unavailable.connect(self._ultron_visual_failed)
                 if hasattr(self._space_view,'tuned'):self._space_view.tuned.connect(self._video_tuned)
@@ -3971,7 +3976,7 @@ class MainWindow(AccountShell, StageShell, QMainWindow):
         if first and stage is not None:
             self._stage_begin()
         elif first:
-            self._account_begin()
+            self._account_begin();self._mostrar_pronta()
         elif stage is None and acesso.liberado():
             self._reveal_scene_header()
         if first and stage is None:
@@ -4000,8 +4005,10 @@ class MainWindow(AccountShell, StageShell, QMainWindow):
             reading=bool(model.get('reading')), resting=self._resting, reduced=self.hud.motion_reduced,
             settings=settings, visible=self.isVisible() and not self.isMinimized() and not settings)
         payload['staging']=not self._environment.started
+        exploring=payload['mode']=='exploration'
+        if exploring!=getattr(self,'_explorando',False) and hasattr(self,'_explorar_tela'):self._explorar_tela(exploring)
         if getattr(self,'_stage',None) is not None:
-            payload['visible'] = self.isVisible() and not self.isMinimized() and not (getattr(getattr(self,'_forge_controller',None),'preview',None) and self._forge_controller.preview.isVisible())
+            payload['visible'] = self.isVisible() and not self.isMinimized()
             area = self._center_split.geometry()
             payload['span'] = round(min(area.width()/max(1,self._scene_stage.width()),area.height()/max(1,self._scene_stage.height())),3)
         stage = self._scene_stage
@@ -4743,104 +4750,6 @@ class MainWindow(AccountShell, StageShell, QMainWindow):
     # ------------------------------------------------------------------
     # Icon generation — arc-reactor style, rendered with Pillow
     # ------------------------------------------------------------------
-    @staticmethod
-    def _build_jarvis_icon(out_path: Path) -> bool:
-        """
-        Render a JARVIS arc-reactor icon at 4× resolution and downsample
-        for crisp results at all sizes. Saves a multi-res .ico to out_path.
-        Returns True on success.
-        """
-        try:
-            import PIL.Image
-            import PIL.ImageDraw
-            import PIL.ImageFilter
-        except ImportError:
-            return False
-
-        CYAN   = (0, 212, 255)
-        DIM    = (0, 100, 140)
-        DARK   = (0, 6, 10)
-        GLOW   = (0, 160, 200)
-        WHITE  = (220, 240, 255)
-
-        def _render(sz: int) -> PIL.Image.Image:
-            S  = sz * 4                     # draw at 4× then downscale
-            img = PIL.Image.new("RGBA", (S, S), (0, 0, 0, 0))
-            d   = PIL.ImageDraw.Draw(img)
-            cx = cy = S // 2
-
-            # ── filled background circle ──────────────────────────────────
-            R = S // 2 - 2
-            d.ellipse([cx-R, cy-R, cx+R, cy+R], fill=(*DARK, 255))
-
-            # ── outer border ring ─────────────────────────────────────────
-            lw = max(2, S // 40)
-            d.ellipse([cx-R, cy-R, cx+R, cy+R],
-                      outline=(*CYAN, 220), width=lw)
-
-            # ── mid decorative ring ───────────────────────────────────────
-            R2 = int(R * 0.72)
-            d.ellipse([cx-R2, cy-R2, cx+R2, cy+R2],
-                      outline=(*DIM, 180), width=max(1, lw // 2))
-
-            # ── 6 radial spokes (hex bolt) ────────────────────────────────
-            R_inner = int(R * 0.30)
-            R_outer = int(R * 0.62)
-            spoke_w = max(1, S // 80)
-            for i in range(6):
-                angle = math.radians(i * 60 - 30)
-                x1 = cx + int(R_inner * math.cos(angle))
-                y1 = cy + int(R_inner * math.sin(angle))
-                x2 = cx + int(R_outer * math.cos(angle))
-                y2 = cy + int(R_outer * math.sin(angle))
-                d.line([x1, y1, x2, y2], fill=(*GLOW, 200), width=spoke_w)
-
-            # ── 6 tick marks on outer ring ────────────────────────────────
-            for i in range(6):
-                angle = math.radians(i * 60)
-                for dr in range(lw * 2):
-                    rx = (R - lw - dr)
-                    d.point(
-                        [cx + int(rx * math.cos(angle)),
-                         cy + int(rx * math.sin(angle))],
-                        fill=(*WHITE, 220),
-                    )
-
-            # ── inner glowing ring ────────────────────────────────────────
-            Ri = int(R * 0.26)
-            d.ellipse([cx-Ri, cy-Ri, cx+Ri, cy+Ri],
-                      outline=(*CYAN, 255), width=max(2, lw))
-
-            # ── bright glow soft blur applied before core ─────────────────
-            # (draw a slightly larger cyan circle on a separate layer)
-            glow_layer = PIL.Image.new("RGBA", (S, S), (0, 0, 0, 0))
-            gd = PIL.ImageDraw.Draw(glow_layer)
-            Rc = int(R * 0.13)
-            gd.ellipse([cx-Rc*2, cy-Rc*2, cx+Rc*2, cy+Rc*2],
-                       fill=(*CYAN, 110))
-            glow_layer = glow_layer.filter(PIL.ImageFilter.GaussianBlur(S // 14))
-            img = PIL.Image.alpha_composite(img, glow_layer)
-            d   = PIL.ImageDraw.Draw(img)
-
-            # ── core dot ──────────────────────────────────────────────────
-            d.ellipse([cx-Rc, cy-Rc, cx+Rc, cy+Rc], fill=(*WHITE, 255))
-
-            # ── downscale to target size ──────────────────────────────────
-            return img.resize((sz, sz), PIL.Image.LANCZOS)
-
-        try:
-            sizes  = [256, 128, 64, 48, 32, 16]
-            frames = [_render(s) for s in sizes]
-            frames[0].save(
-                out_path,
-                format="ICO",
-                append_images=frames[1:],
-                sizes=[(s, s) for s in sizes],
-            )
-            return True
-        except Exception as e:
-            print(f"[Shortcut] ⚠️  Icon generation failed: {e}")
-            return False
 
     @staticmethod
     def _create_lnk_windows(lnk: str, target: str, args: str,
@@ -5501,6 +5410,7 @@ class MainWindow(AccountShell, StageShell, QMainWindow):
 
     def _resume_presentation(self):
         if self._resting:raise ValueError('O Jarvis está em repouso. Ative-o antes de retomar a apresentação.')
+        if not self._presentation and self._presentation_history and self._presentation_history[-1].get('paused'):self._presentation=self._presentation_history.pop()
         if not self._presentation or not self._presentation.get('paused'):
             raise ValueError('Não há apresentação pausada. Consulte os dados ou selecione o contexto desejado.')
         self._presentation.update(narration_active=True,paused=False,audio_started=False,completed=False)
@@ -5631,11 +5541,6 @@ class MainWindow(AccountShell, StageShell, QMainWindow):
         lay = QHBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
 
-        def _badge(txt, color=C.TEXT_MED):
-            l = QLabel(txt)
-            l.setFont(QFont("Courier New", 8))
-            l.setStyleSheet(f"color: {color}; background: transparent;")
-            return l
 
         from core.branding import StarButton
         self._drawer_btn = StarButton('Configurações do assistente',points=5)
@@ -5969,80 +5874,7 @@ class MainWindow(AccountShell, StageShell, QMainWindow):
         w.adjustSize()
         return w
 
-    def _build_controls_drawer(self) -> QWidget:
-        """The switches that get flicked every day, in their own panel."""
-        w = _FuiOverlay(self.centralWidget())
-        w.setObjectName("QuickDrawer")
-        w.setStyleSheet(self._quick_drawer.styleSheet())
-        w.hide()
 
-        lay = QVBoxLayout(w)
-        lay.setContentsMargins(10, 8, 10, 10)
-        lay.setSpacing(5)
-
-        hdr = QLabel('◈ CONTROLES')
-        hdr.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
-        hdr.setStyleSheet(f"color: {C.PRI_DIM}; background: transparent; "
-                          f"border-bottom: 1px solid {C.BORDER}; padding-bottom: 4px;")
-        lay.addWidget(hdr)
-
-        def _row(button, style=None, height=26):
-            button.setFixedHeight(height)
-            button.setFont(QFont("Courier New", 7))
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            if style:
-                button.setStyleSheet(style)
-            lay.addWidget(button)
-            return button
-
-        fs_btn = _row(QPushButton('⛶  TELA CHEIA [F11]'), self._BTN_DIM)
-        fs_btn.clicked.connect(self._toggle_fullscreen)
-
-        self._brief_btn = _row(QPushButton())
-        self._brief_btn.setToolTip("Apresentar um resumo ao iniciar o assistente.")
-        self._brief_btn.clicked.connect(self._toggle_brief)
-
-        self._wake_btn = _row(QPushButton())
-        self._wake_btn.setToolTip("Ouvir apenas após a chamada 'Hey Jarvis'.")
-        self._wake_btn.clicked.connect(self._toggle_wake_word)
-        self._wake_sleep_btn = _row(QPushButton())
-        self._wake_sleep_btn.clicked.connect(self._tap_wake_manual)
-        # Neutral until the real state lands from the background warm-up.
-        self._wake_btn.setText('🎙  ATIVAÇÃO POR VOZ')
-        self._wake_btn.setStyleSheet(self._BTN_DIM)
-        self._wake_sleep_btn.hide()
-
-        self._ptt_btn = _row(QPushButton())
-        self._ptt_btn.clicked.connect(self._toggle_ptt)
-        self._refresh_talk_btns()
-
-        self._hud_btn = _row(QPushButton())
-        self._hud_btn.clicked.connect(self._toggle_hud_style)
-        self._refresh_hud_btn()
-
-        w.adjustSize()
-        return w
-
-    def _warm_wake_state(self) -> None:
-        """Work out the wake-word state off the UI thread, once.
-
-        It used to be resolved when the drawer opened, and that made opening the
-        drawer take two seconds the first time — measured at 2.10s, all of it
-        `import openwakeword` dragging in onnxruntime behind it. The button
-        count had nothing to do with it; the Qt thread was simply waiting on an
-        import. Afterwards the same check costs about a millisecond, so it only
-        ever needed to happen somewhere other than in front of the user.
-        """
-        def work():
-            try:
-                self._wake_state()
-            except Exception:
-                pass
-            try:
-                self._wake_btns_sig.emit()
-            except RuntimeError:
-                pass  # The window may close while the background import finishes.
-        threading.Thread(target=work, daemon=True, name="wake-state-warm").start()
 
     def _toggle_drawer(self, checked: bool):
         if checked:
@@ -6571,10 +6403,6 @@ class MainWindow(AccountShell, StageShell, QMainWindow):
         self._sync_presentation_view({"kind": kind, "title": model.get("title", ""), "text": text,
             "items": [{"title": item.splitlines()[0], "detail": "\n".join(item.splitlines()[1:])} for item in items]})
 
-    def _toggle_command_bar(self):
-        self._command_bar.setVisible(not self._command_bar.isVisible())
-        if self._command_bar.isVisible():
-            self._input.setFocus()
 
     def _restore_pin(self):
         if self._pinned_context:
@@ -7487,20 +7315,6 @@ class MainWindow(AccountShell, StageShell, QMainWindow):
         if self.on_text_command:
             threading.Thread(target=self.on_text_command, args=(msg,), daemon=True).start()
 
-    def _build_footer(self) -> QWidget:
-        w = QWidget()
-        w.setFixedHeight(22)
-        w.setStyleSheet(f"background: {C.DARK}; border-top: 1px solid {C.BORDER};")
-        lay = QHBoxLayout(w); lay.setContentsMargins(14, 0, 14, 0)
-
-        def _fl(txt, color=C.TEXT_MED):
-            l = QLabel(txt); l.setFont(QFont("Courier New", 7))
-            l.setStyleSheet(f"color: {color}; background: transparent;")
-            return l
-
-        lay.addWidget(_fl('[F4] Microfone · [F11] Tela cheia'))
-        lay.addStretch()
-        return w
 
     def _on_file_selected(self, path: str):
         self._current_file = path
@@ -7640,11 +7454,6 @@ class MainWindow(AccountShell, StageShell, QMainWindow):
                 QPushButton:hover {{ color: {C.TEXT}; border: 1px solid {C.BORDER_B}; }}
             """)
 
-    def _toggle_brief(self):
-        from memory.config_manager import get_brief_enabled, save_brief_enabled
-        new_val = not get_brief_enabled()
-        save_brief_enabled(new_val)
-        self._update_brief_btn(new_val)
 
     # ── Wake word settings ───────────────────────────────────────────────────
 
@@ -7746,21 +7555,6 @@ class MainWindow(AccountShell, StageShell, QMainWindow):
             if face else
             "Nosso núcleo espacial, reativo à fala e à escuta. Clique para usar o rosto.")
 
-    def _toggle_hud_style(self):
-        """Swap the centrepiece. Both objects stay in memory, so the change is
-        instant and switching back costs nothing."""
-        from memory.config_manager import get_hud_style, save_hud_style
-        want = "core" if get_hud_style() == "face" else "face"
-        save_hud_style(want)
-        try:
-            self.hud.hud_style = want
-            self.hud.update()
-        except Exception:
-            pass
-        self._refresh_hud_btn()
-        self._log.append_log(
-            'SYS: Visual alterado para rosto animado.' if want == "face"
-            else 'SYS: Visual alterado para núcleo.')
 
     def _toggle_ptt(self):
         from memory.config_manager import (get_push_to_talk_enabled,
@@ -7822,46 +7616,11 @@ class MainWindow(AccountShell, StageShell, QMainWindow):
             except Exception:
                 pass
 
-    def _toggle_wake_word(self):
-        st = self._wake_state()
-        if not st["ready"]:
-            # First time: download openwakeword + model in a worker thread.
-            self._wake_btn.setText('⬇  BAIXANDO…')
-            self._wake_btn.setEnabled(False)
-            def _work():
-                try:
-                    from core.wake_word import install_and_download
-                    ok, msg = install_and_download(
-                        logger=lambda m: self._log_sig.emit(f"SYS: {m}"))
-                except Exception as e:
-                    ok, msg = False, str(e)
-                if ok and self.on_wake_toggle:
-                    try:
-                        self.on_wake_toggle(True)   # auto-enable after a successful download
-                    except Exception:
-                        pass
-                self._wake_dl_sig.emit(ok, msg)
-            threading.Thread(target=_work, daemon=True).start()
-            return
-        # Already downloaded → just flip enabled/disabled through JarvisLive.
-        if self.on_wake_toggle:
-            try:
-                self.on_wake_toggle(not st["enabled"])
-            except Exception:
-                pass
-        self._refresh_wake_btns()
 
     def _on_wake_install_done(self, ok: bool, msg: str):
         self._log_sig.emit(f"SYS: {'Ativação por voz pronta.' if ok else 'Falha na ativação por voz: ' + msg}")
         self._refresh_wake_btns()
 
-    def _tap_wake_manual(self):
-        if self.on_wake_manual:
-            try:
-                self.on_wake_manual()
-            except Exception:
-                pass
-        self._refresh_wake_btns()
 
     def _update_brief_btn(self, enabled: bool):
         if not hasattr(self, '_brief_btn'):
@@ -8068,13 +7827,6 @@ class MainWindow(AccountShell, StageShell, QMainWindow):
 
     # ── Clipboard intelligence ───────────────────────────────────────────────────
 
-    def _on_clipboard_changed(self):
-        try:
-            text = QApplication.clipboard().text().strip()
-            if len(text) >= 10:
-                self._clipboard_sig.emit(text)
-        except Exception:
-            pass
 
     def _show_clipboard_panel(self, text: str):
         self._clipboard_panel.show_clipboard(text)
@@ -8476,15 +8228,24 @@ class JarvisUI:
             self._win.resize(self._app.primaryScreen().size())
             self._win._ensure_space()
             self._win._account_preload()
-        self._win.showFullScreen()
+            from core.graphics_mode import light
+            if light():
+                from core import light_stage
+                light_stage.adiantar()
+        sem_piscar(self._win, self._win.showFullScreen, 260, getattr(self._win,'_opening_veil',None))
         QTimer.singleShot(0, lambda: steady_window(self._win))
+        from core import arrastar
+        self._win._soltar=arrastar.Soltar(self._win,lambda paths:arrastar.entregar(self._win,paths))
+        QTimer.singleShot(1500,self._win._soltar.ligar)
         ready_file=os.environ.get('DIEF_READY_FILE')
         if os.environ.get('DIEF_VALIDATION')=='1':
             from core.distribution_visual_probe import schedule
             schedule(self._win,self._app)
         elif ready_file:
             from core.distribution_health import confirm_window
-            QTimer.singleShot(1000,lambda:confirm_window(ready_file))
+            self._win._ao_ficar_pronta=lambda:confirm_window(ready_file)
+            # Sem cena 3D ninguem avisa: basta a janela pintada. Com ela, o limite e so garantia.
+            QTimer.singleShot(1000 if self._win._space_view is None else 12000,self._win._mostrar_pronta)
 
     @property
     def muted(self) -> bool:
@@ -8671,41 +8432,14 @@ class JarvisUI:
         """Thread-safe presentation beside either avatar, in the same scene."""
         self._win._manifestation_sig.emit({"kind":"data","title":title[:48],"text":text[:4000],"narrationDriven":True})
 
-    def show_quiz(self, topic: str, questions, grade=None) -> None:
-        """Thread-safe: put an interactive quiz on the board.
 
-        `grade(question, given)` decides each answer — the plugin supplies it so
-        the marking rules live with the questions rather than being duplicated
-        here. Returning None from it means "JARVIS should judge this one", which
-        is how open answers and near-miss gap-fills are handled.
 
-        Returns immediately: the user answers at their own pace and the finished
-        result is delivered back through on_text_command.
-        """
-        self._win._quiz_sig.emit(str(topic or ""), list(questions or []), grade)
-
-    def hide_quiz(self) -> None:
-        """Thread-safe: clear any quiz currently on the board."""
-        self._win._quiz_hide_sig.emit()
-
-    def show_review(self, title: str, summary: str, findings, unclear=None) -> None:
-        """Thread-safe: lay a document review into the panel below the HUD.
-
-        `findings` is a list of {heading, detail, severity, quote, suggestion};
-        severity is one of 'serious' / 'caution' / 'note' and decides colour and
-        order here, so the caller supplies no styling of its own.
-        """
-        self._win._review_sig.emit(str(title or ""), str(summary or ""),
-                                   list(findings or []), list(unclear or []))
 
     def prompt_reconfig(self):
         """Thread-safe: show the API key setup overlay (e.g. after an auth error)."""
         self._win._ready = False
         self._win._reconfig_sig.emit()
 
-    def show_camera_frame(self, img_bytes: bytes):
-        """Thread-safe: show a webcam frame in the small overlay (screen captures)."""
-        self._win._camera_sig.emit(img_bytes)
 
     def show_video(self, source: str, title: str = "", muted: bool = True,
                    audio_source: str = "") -> None:
@@ -8746,10 +8480,3 @@ class JarvisUI:
     @property
     def assistant_name(self) -> str:
         return self._win._assistant_name
-
-    def start_speaking(self):
-        self.set_state("SPEAKING")
-
-    def stop_speaking(self):
-        if not self.muted:
-            self.set_state("LISTENING")

@@ -113,6 +113,7 @@ const LOOKS={
   escudo:{heart:0,heartScale:.3,corona:.6,field:.12,shell:.10,rings:.8,spin:0,flat:.9,tilt:[.04,-.22],sway:.42},
   forja:{heart:1,heartScale:.5,corona:.95,field:0,shell:0,rings:.4,spin:0,flat:.86,tilt:[.12,-.42],sway:.22},
   galaxia:{heart:.75,heartScale:.36,corona:.9,field:.1,shell:0,rings:.2,spin:.3,flat:.92,tilt:[.62,0]},
+  astral:{heart:.9,heartScale:.34,corona:1,field:.3,shell:0,rings:.9,spin:.5,flat:.3,tilt:[.34,-.2],sway:.4},
   onda:{heart:.7,heartScale:.62,corona:.8,field:.25,shell:0,rings:.55,spin:.3,flat:.2,tilt:[.7,0]},
   globo:{heart:.12,heartScale:.4,corona:.35,field:.25,shell:.2,rings:.5,spin:.24,flat:.9,tilt:[.28,0]},
   texto:{heart:0,heartScale:.2,corona:.15,field:0,shell:0,rings:0,spin:0,flat:1,tilt:[0,0]},
@@ -175,12 +176,14 @@ export class Hologram{
     const p=this.points.material.uniforms;p.uMorph.value=this.morph;p.uPull.value=this.pull;p.uGlitch.value=this.glitch;p.uFlat.value=soft('flat',look.flat);p.uShock.value.set(this.shock.at.x,this.shock.at.y,this.shock.at.z,this.shock.age>=1?0:Math.max(.002,this.shock.age));
     const life=this.life;life.step(dt,{phase,level:this.level,reduced,pointer:state.pointer,form:this.form,build:this.assembly});
     const heart=soft('heart',look.heart),scale=soft('heartScale',look.heartScale);this.heart.visible=heart>.02;this.heart.scale.setScalar(Math.max(.001,scale*(1-this.pull*.8)*(1+.07*this.low+.012*Math.sin(t*1.7))*Math.min(1,heart*1.6)));
+    // Espiar: o olho sai da casca e chega perto de quem esta olhando.
+    const espia=this.espia=damp(this.espia||0,this.espiaAlvo||0,this.espiaAlvo?4.6:7,dt);this.heart.position.set(life.gaze.x*.30*espia,life.gaze.y*.22*espia,espia*1.18);if(espia>.01)this.heart.scale.multiplyScalar(1+.34*espia);
     this.eye.uPupil.value=life.pupil;this.eye.uLid.value=life.lid;this.heart.quaternion.setFromUnitVectors(this.front,life.gaze);
     this.corona.material.uniforms.uAlive.value=this.alive*soft('corona',look.corona);this.field.material.uniforms.uField.value=soft('field',look.field)*(1-this.pull);this.field.visible=this.look.field>.02;
     // casca: olha, abre e se reorganiza conforme a vida propria
     const shell=soft('shell',look.shell)*(1-this.pull),built=clamp(this.assembly*1.15-.1)*shell;this.shell.visible=built>.02;if(!reduced){this.shellTurn=(this.shellTurn||0)+dt*(.05+.22*this.energy);}
     this.shell.rotation.set(0,this.shellTurn||0,0);this.inner.mesh.rotation.set(Math.sin(t*.11)*.16,0,Math.sin(t*.09)*.12);this.outer.mesh.rotation.set(Math.sin(t*.07)*.3,-(this.shellTurn||0)*2.1,.2);this.circuit.mesh.rotation.set(.1,-(this.shellTurn||0)*1.7,0);
-    this.body.updateMatrixWorld(true);for(const c of [this.inner,this.outer]){const u=c.u;this.local.copy(life.gaze).applyQuaternion(c.mesh.getWorldQuaternion(this.quat).invert());u.uGaze.value.copy(this.local);u.uAperture.value=life.aperture;u.uSplit.value=life.split;u.uPeel.value=life.peel;u.uCover.value=c.cover*life.cover+.10*this.low;u.uScan.value.fromArray(life.scan);u.uBuild.value=built;u.uGain.value=c.gain*Math.min(1,shell*1.3);u.uReach.value=damp(u.uReach.value,{speaking:1.25,thinking:1.5,sleeping:.2}[phase]??1,2,dt);}
+    this.body.updateMatrixWorld(true);for(const c of [this.inner,this.outer]){const u=c.u;this.local.copy(life.gaze).applyQuaternion(c.mesh.getWorldQuaternion(this.quat).invert());u.uGaze.value.copy(this.local);u.uAperture.value=life.aperture;u.uSplit.value=life.split;u.uPeel.value=life.peel;u.uCover.value=c.cover*life.cover*(1-.45*espia)+.10*this.low;u.uScan.value.fromArray(life.scan);u.uBuild.value=built;u.uGain.value=c.gain*Math.min(1,shell*1.3);u.uReach.value=damp(u.uReach.value,{speaking:1.25,thinking:1.5,sleeping:.2}[phase]??1,2,dt);}
     this.circuit.u.uBuild.value=built;this.circuit.u.uGain.value=shell;
     this.bodies.step(dt,t,this.energy,reduced);
     // corpo

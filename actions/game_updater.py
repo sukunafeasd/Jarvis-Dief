@@ -5,6 +5,7 @@ import sys
 import json
 import time
 import subprocess
+from core.sem_admin import lancar
 import threading
 from pathlib import Path
 from datetime import datetime
@@ -129,7 +130,7 @@ def _launch_steam_url(exe: Path, url: str) -> None:
     elif is_linux():
         subprocess.Popen(["xdg-open", url])
     else:
-        subprocess.Popen([str(exe), url])
+        lancar([str(exe), url])
 
 def _get_steam_libraries(steam_path: Path) -> list[Path]:
     libraries = [steam_path / "steamapps"]
@@ -461,7 +462,7 @@ def _ensure_steam_running(steam_path: Path) -> bool:
     if is_mac():
         subprocess.Popen(["open", "-a", "Steam"])
     else:
-        subprocess.Popen([str(exe)])
+        lancar([str(exe)])
 
     for _ in range(20):
         time.sleep(1)
@@ -771,9 +772,9 @@ def _update_epic_games(epic_exe: Path, game_name: str = None) -> str:
             if is_mac():
                 subprocess.Popen(["open", url])
             elif is_linux():
-                subprocess.Popen([str(epic_exe), url] if epic_exe else ["xdg-open", url])
+                lancar([str(epic_exe), url] if epic_exe else ["xdg-open", url])
             else:
-                subprocess.Popen([str(epic_exe), url])
+                lancar([str(epic_exe), url])
             return f"Opened Epic for '{matched[0]['name']}'."
         except Exception as e:
             return f"Falha na atualização da Epic: {e}"
@@ -783,7 +784,7 @@ def _update_epic_games(epic_exe: Path, game_name: str = None) -> str:
                 subprocess.Popen(["open", "-a", "Epic Games Launcher"])
             elif is_linux():
                 if epic_exe:
-                    subprocess.Popen([str(epic_exe)])
+                    lancar([str(epic_exe)])
                 else:
                     return ("Epic Games is not natively supported on Linux. "
                             "Consider using Heroic Launcher.")
@@ -791,12 +792,12 @@ def _update_epic_games(epic_exe: Path, game_name: str = None) -> str:
 
                 if _is_epic_running():
                     for g in games[:10]:
-                        subprocess.Popen([str(epic_exe),
+                        lancar([str(epic_exe),
                             f"com.epicgames.launcher://apps/{g['id']}?action=launch&silent=true"])
                         time.sleep(0.5)
                     return f"Triggered update check for {len(games)} Epic game(s)."
                 else:
-                    subprocess.Popen([str(epic_exe)])
+                    lancar([str(epic_exe)])
             count = len(games)
             return (f"Epic Games Launcher opened. {count} game(s) will be checked."
                     if count else "Epic Games Launcher opened.")

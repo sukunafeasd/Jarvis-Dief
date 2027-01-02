@@ -1,7 +1,6 @@
 """A conta leva tudo para qualquer computador; segredo so sai cifrado."""
 import json
 import sqlite3
-from contextlib import closing
 import tempfile
 import unittest
 import zlib
@@ -30,9 +29,7 @@ class Site:
 class Cloud(unittest.TestCase):
     def setUp(self):
         self.site=Site();fast=patch.multiple(n,ESPERA=0,KDF={'n':1<<12,'r':8,'p':1});fast.start();self.addCleanup(fast.stop);self.a=self.pc();self.write(self.a,user_name='Ana',city='Porto Alegre',legendas=True,gemini_api_key='AIzaSEGREDO',input_device='Mic A',plugin_config={'casa':{'url':'http://casa','api_key':'x'},'voz':{'velocidade':'1'}});(self.a.root/'memory').mkdir();(self.a.root/'memory/long_term.json').write_text('{"gosta":"café"}',encoding='utf-8')
-        with closing(sqlite3.connect(self.a.root/'memory/resources.sqlite3')) as db, db:
-            db.execute('create table t(x)')
-            db.execute("insert into t values('nota')")
+        with sqlite3.connect(self.a.root/'memory/resources.sqlite3') as db:db.execute('create table t(x)');db.execute("insert into t values('nota')")
         cofre.write(self.a.root/'secrets/correio.bin',b'{"senha":"abcd1234"}')
 
     def pc(self,who='ana'):
@@ -47,9 +44,7 @@ class Cloud(unittest.TestCase):
 
     def test_new_computer_gets_everything_but_keeps_its_own_hardware(self):
         self.a.sincronizar();b=self.pc();self.write(b,user_name='',city='',input_device='Mic B');b.sincronizar();got=self.read(b)
-        self.assertEqual((got['user_name'],got['city'],got['legendas'],got['input_device']),('Ana','Porto Alegre',True,'Mic B'));self.assertIn('café',(b.root/'memory/long_term.json').read_text(encoding='utf-8'))
-        with closing(sqlite3.connect(b.root/'memory/resources.sqlite3')) as db:
-            self.assertEqual(db.execute('select x from t').fetchall(), [('nota',)])
+        self.assertEqual((got['user_name'],got['city'],got['legendas'],got['input_device']),('Ana','Porto Alegre',True,'Mic B'));self.assertIn('café',(b.root/'memory/long_term.json').read_text(encoding='utf-8'));self.assertEqual(sqlite3.connect(b.root/'memory/resources.sqlite3').execute('select x from t').fetchall(),[('nota',)])
 
     def test_secrets_never_reach_the_site_in_the_clear(self):
         self.a.sincronizar();text=self.inside();self.assertNotIn('AIzaSEGREDO',text);self.assertNotIn('abcd1234',text);self.assertNotIn('http://casa',text)

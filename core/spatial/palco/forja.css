@@ -1,0 +1,30 @@
+/* A Forja e sempre no espaco: texto com cores proprias, legiveis em qualquer tema. */
+.forja-diz,.forja-painel,.forja-moldura,.forja-voz{position:absolute;visibility:hidden;opacity:0;pointer-events:none;color:#fff4e8;font-family:'Exo 2','Segoe UI',sans-serif;transition:opacity .5s,visibility 0s .5s}
+:is(.forja-diz,.forja-painel,.forja-moldura)[data-on=sim]{visibility:visible;opacity:1;transition:opacity .9s .2s,transform .9s .2s cubic-bezier(.16,1,.3,1)}
+.forja-diz{left:24px;right:24px;top:50%;transform:translateY(-58%);text-align:center}
+.forja-diz svg{display:block;width:min(620px,64vw);height:88px;margin:0 auto 18px;overflow:visible}
+.forja-diz path,.forja-voz path{fill:none;stroke:#ffb268;stroke-width:2;vector-effect:non-scaling-stroke;filter:drop-shadow(0 0 7px #ff8a3d)}
+.forja-diz b{display:block;font:600 clamp(30px,3.3vw,58px)/1.12 var(--display);text-wrap:balance;text-shadow:0 0 44px #ff7a2c88,0 2px 12px #000}
+.forja-diz span{display:block;margin:12px auto 0;max-width:38em;font-size:19px;line-height:1.45;color:#dfc0a5;text-shadow:0 0 10px #000}
+.forja-voz{left:50%;bottom:20px;width:min(420px,50vw);height:46px;transform:translateX(-50%);visibility:visible;transition:none}.forja-voz svg{width:100%;height:100%;overflow:visible}
+.forja-painel{left:28px;top:50%;width:min(320px,24vw);transform:translate(-26px,-50%);padding:18px 20px 16px;border:1px solid #ffb26842;border-radius:14px;background:linear-gradient(160deg,#1b0f07d9,#06070bd9 55%)}
+.forja-painel[data-on=sim]{transform:translate(0,-50%)}
+.forja-painel header{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:600;color:#ffb268}.forja-painel time{margin-left:auto;font-weight:500;color:#cfb29b;font-variant-numeric:tabular-nums}
+.forja-painel svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.forja-painel>b{display:block;margin-top:10px;font:600 24px/1.18 var(--display);text-wrap:balance;overflow-wrap:anywhere}
+.forja-painel .faz{margin-top:12px}.forja-painel strong{display:block;font-size:16.5px;font-weight:600}.forja-painel .faz p{margin:3px 0 0;font-size:14.5px;line-height:1.42;color:#d2bba8;text-wrap:pretty}
+.forja-painel[data-estado=failed]{border-color:#ff6f6f88}.forja-painel[data-estado=failed] strong{color:#ff9a9a}.forja-painel[data-estado=completed] strong{color:#8ff0b4}
+.forja-painel ol,.forja-painel ul{list-style:none;margin:14px 0 0;padding:0}.forja-painel ol{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+.forja-painel ol li{font-size:14px;color:#b59c89}.forja-painel ol i{display:block;height:4px;margin-bottom:5px;border-radius:2px;background:linear-gradient(90deg,#ffb268,#ffe3b8) 0/calc(var(--k,0)*100%) 100% no-repeat,#ffffff1c}.forja-painel [data-feito]{color:#ffe9d4}
+.forja-painel ul{display:flex;flex-wrap:wrap;gap:6px}.forja-painel ul:empty{display:none}.forja-painel ul li{padding:4px 8px;border-radius:6px;background:#ffb2681f;font-size:13.5px;color:#ffdcb9;animation:forja-entra .6s cubic-bezier(.16,1,.3,1)}
+@keyframes forja-entra{from{transform:scale(.6);background:#ffb268;color:#000;opacity:0}}
+.forja-painel button{display:flex;align-items:center;gap:8px;margin:14px 0 0;padding:8px 11px 8px 9px;border:0;border-radius:8px;background:#ffffff14;color:#f4dfcd;font:600 14.5px/1 'Exo 2','Segoe UI',sans-serif;cursor:pointer;pointer-events:auto;transition:background .2s}.forja-painel button:hover{background:#c2404c;color:#fff}.forja-painel button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+/* A moldura do resultado: cantos de luz, nome em cima e o convite embaixo. */
+.forja-moldura b{position:absolute;left:2px;bottom:calc(100% + 12px);font:600 26px/1.1 var(--display);text-shadow:0 0 26px #ff7a2c88}.forja-moldura p{position:absolute;right:2px;top:calc(100% + 14px);margin:0;font-size:16px;color:#dfc0a5}
+.forja-moldura::before{content:'';position:absolute;inset:-1px;border:1px solid #ffb26855;box-shadow:0 0 60px #ff7a2c2b}
+.forja-moldura i{position:absolute;width:30px;height:30px;border:2px solid #ffc88e;border-width:2px 0 0 2px;left:-8px;top:-8px;filter:drop-shadow(0 0 8px #ff8a3d)}.forja-moldura i:nth-of-type(2){left:auto;right:-8px;transform:rotate(90deg)}.forja-moldura i:nth-of-type(3){left:auto;top:auto;right:-8px;bottom:-8px;transform:rotate(180deg)}.forja-moldura i:nth-of-type(4){top:auto;bottom:-8px;transform:rotate(270deg)}
+@media(max-width:860px){.forja-painel{left:16px;right:16px;width:auto;top:auto;bottom:16px;transform:none}.forja-painel[data-on=sim]{transform:none}.forja-painel ul,.forja-painel .faz p{display:none}}
+@media(prefers-reduced-motion:reduce){.forja-diz,.forja-painel,.forja-moldura{transition:none!important}}
+/* Sem botão: só a voz. Uma dica discreta no lugar. */
+.forja-painel .dica{display:flex;align-items:center;gap:8px;margin:14px 0 0;font:500 13.5px/1.35 'Exo 2','Segoe UI',sans-serif;color:#c6a98f}
+.forja-painel .dica svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;flex:none}

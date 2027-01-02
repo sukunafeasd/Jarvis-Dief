@@ -18,7 +18,7 @@ EXCLUDE=0x11
 
 def _user():
     from ctypes import wintypes
-    user=ctypes.WinDLL('user32',use_last_error=True);user.SetWindowDisplayAffinity.argtypes=(wintypes.HWND,wintypes.DWORD);user.SetWindowDisplayAffinity.restype=wintypes.BOOL
+    user=ctypes.WinDLL('user32',use_last_error=True);user.SetWindowDisplayAffinity.argtypes=(wintypes.HWND,wintypes.DWORD);user.SetWindowDisplayAffinity.restype=wintypes.BOOL;user.GetWindowDisplayAffinity.argtypes=(wintypes.HWND,ctypes.POINTER(wintypes.DWORD))
     user.GetWindowThreadProcessId.argtypes=(wintypes.HWND,ctypes.POINTER(wintypes.DWORD));return user
 
 
@@ -64,11 +64,16 @@ class hidden_from_capture:
     def __enter__(self):
         if os.name!='nt':return False
         user=_user()
-        self.changed=[handle for handle in self.handles if user.SetWindowDisplayAffinity(handle,EXCLUDE)]
+        from ctypes import wintypes
+        def already(handle):value=wintypes.DWORD();return bool(user.GetWindowDisplayAffinity(handle,ctypes.byref(value))) and value.value==EXCLUDE
+        # Quem ja vive fora da captura (o Astral) fica como esta: nem muda agora, nem volta depois.
+        away=[handle for handle in self.handles if already(handle)];self.changed=[handle for handle in self.handles if handle not in away and user.SetWindowDisplayAffinity(handle,EXCLUDE)]
         if self.changed:
+            from core import cacador
+            cacador.marcar('foto da tela')
             dwm=ctypes.WinDLL('dwmapi')
             for _ in range(3):dwm.DwmFlush()
-        return len(self.changed)==len(self.handles)
+        return len(self.changed)+len(away)==len(self.handles)
     def __exit__(self,*_):
         if self.changed:
             user=_user()
@@ -150,8 +155,61 @@ def grab(point=None):
     raise ValueError('O Windows não deixou capturar a tela ('+'; '.join(tried)+').')
 
 
+def _uma_janela(handle):
+    """(imagem, x, y) de uma janela, mesmo coberta por outra. A moldura invisivel do Windows vem junto,
+    por isso a origem tambem volta: sem ela tudo sairia uns pixels fora do lugar."""
+    import win32gui,win32ui
+    from PIL import Image
+    left,top,right,bottom=win32gui.GetWindowRect(handle);width,height=right-left,bottom-top
+    user=_user();user.PrintWindow.argtypes=(ctypes.c_void_p,ctypes.c_void_p,ctypes.c_uint);source=win32gui.GetWindowDC(handle);base=win32ui.CreateDCFromHandle(source);memory=base.CreateCompatibleDC();bitmap=win32ui.CreateBitmap()
+    try:
+        bitmap.CreateCompatibleBitmap(base,width,height);memory.SelectObject(bitmap)
+        if not user.PrintWindow(handle,memory.GetSafeHdc(),2):return None
+        info=bitmap.GetInfo();return Image.frombuffer('RGB',(info['bmWidth'],info['bmHeight']),bitmap.GetBitmapBits(True),'raw','BGRX',0,1).copy(),left,top
+    finally:
+        win32gui.DeleteObject(bitmap.GetHandle());memory.DeleteDC();base.DeleteDC();win32gui.ReleaseDC(handle,source)
+
+
+def _fundo():
+    """O papel de parede com os icones, quando o Windows deixa; senao None."""
+    try:
+        import win32gui
+        desk=win32gui.FindWindow('Progman',None);return _uma_janela(desk) if desk else None
+    except Exception:return None
+
+
+def por_janelas(box,others,uma=None,fundo=None):
+    """A tela como ela esta atras do Jarvis, montada janela por janela, da frente para o fundo.
+
+    Nao mexe na janela do Jarvis: tira-lo da captura e devolver fazia a tela piscar a cada olhada.
+    Sem nenhuma janela da pessoa neste monitor devolve None, e segue o outro caminho.
+    """
+    from PIL import Image
+    uma=uma or _uma_janela;left,top,width,height=box;stack=[];covered=0
+    for item in others:
+        x0,y0,x1,y1=item['rect'];a,b,c,d=max(x0,left),max(y0,top),min(x1,left+width),min(y1,top+height)
+        if c-a<80 or d-b<60:continue
+        stack.append(item);covered=max(covered,(c-a)*(d-b)/(width*height))
+        if covered>.9 or len(stack)>=5:break
+    if not stack:return None
+    out=Image.new('RGB',(width,height),(24,26,31))
+    if covered<.9:
+        back=(fundo or _fundo)()
+        if back is not None and not _vazia(back[0]):out.paste(back[0],(back[1]-left,back[2]-top))
+    for item in reversed(stack):
+        shot=uma(item['handle'])
+        if shot is None or _vazia(shot[0]):return None
+        x0,y0,x1,y1=item['rect'];picture,x,y=shot;out.paste(picture.crop((x0-x,y0-y,x1-x,y1-y)),(x0-left,y0-top))
+    return out
+
+
 def shoot(point,mine):
     """Captura sem o Jarvis na frente; se escondê-lo estragar a imagem, captura com ele mesmo."""
+    if mine and os.name=='nt':
+        try:
+            box=monitor(point);whole=por_janelas(box,windows()[0])
+            if whole is not None:ultima.update(por='janelas',tentativas=[]);shoot.limpa=True;return whole,(box[0],box[1])
+        except Exception as error:print('[Visao] por janelas: '+type(error).__name__)
     with hidden_from_capture(mine) as clean:image,origin=grab(point)
     shoot.limpa=bool(mine) and clean is not False
     if _vazia(image) and mine:image,origin=grab(point);shoot.limpa=False

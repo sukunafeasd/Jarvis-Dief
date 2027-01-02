@@ -164,8 +164,7 @@ class OfficialDistributionTests(unittest.TestCase):
         import desktop_launcher
         root=self.base/'test install & name';root.mkdir();folder=self.base/'test desktop'
         with patch.object(sys,'frozen',True,create=True):desktop_launcher.install_launcher(root,folder)
-        from core.release_identity import INSTALL_FOLDER
-        self.assertTrue((folder / (INSTALL_FOLDER + '.lnk')).is_file())
+        self.assertTrue((folder/'DIEF JARVIS.lnk').is_file())
 
     def test_cancel_stops_the_entire_installer_tree(self):
         import sys,time

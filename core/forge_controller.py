@@ -1,11 +1,10 @@
-"""Native FORJA scene coordinator. Generated previews never receive the host bridge."""
+"""Coordena a Forja: fases, motor e previa. A previa gerada nunca recebe a ponte do aplicativo."""
 import json
 import threading
 import time
 from pathlib import Path
-from urllib.parse import unquote
 
-from PyQt6.QtCore import QObject,QTimer,QUrl,Qt,QEvent,pyqtSignal
+from PyQt6.QtCore import QObject,QRect,QTimer,QUrl,Qt,QEvent,pyqtSignal
 from PyQt6.QtGui import QColor
 from PyQt6.QtWebEngineCore import QWebEnginePage,QWebEngineProfile,QWebEngineSettings,QWebEngineUrlRequestInterceptor
 from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -25,13 +24,6 @@ class ForgeRequests(QWebEngineUrlRequestInterceptor):
         info.block(True)
 
 
-class ForgePage(QWebEnginePage):
-    def acceptNavigationRequest(self,url,kind,main_frame):
-        if main_frame:
-            return url.isLocalFile() and Path(url.toLocalFile()).resolve()==(SPATIAL/'forja.html').resolve()
-        return url.scheme() in ('about','data','blob') or url.scheme()=='http' and url.host()=='127.0.0.1'
-
-
 class PreviewPage(QWebEnginePage):
     """So a revisao publicada no servidor local; links externos nao navegam."""
     port=None
@@ -41,99 +33,80 @@ class PreviewPage(QWebEnginePage):
 
 
 class ForgePreview(QWebEngineView):
-    """Previa em perfil isolado, fora da pagina da Forja.
-
-    Um iframe http dentro de uma pagina file:// e bloqueado pelo Chromium, e a
-    opcao que o liberava impedia os modulos da propria Forja de carregar.
-    """
+    """O resultado, em perfil isolado. Ele carrega estacionado fora da tela, tira um retrato e so
+    entra no lugar quando a cena termina de abrir os blocos: nao ha quadro em branco no caminho."""
+    portrait=pyqtSignal(str)
+    PARKED=16000
     def __init__(self,parent):
         super().__init__(parent)
         self.profile=QWebEngineProfile(self);self.interceptor=ForgeRequests(self.profile);self.profile.setUrlRequestInterceptor(self.interceptor)
-        self._page=PreviewPage(self.profile,self);self.setPage(self._page);self._page.setBackgroundColor(QColor('#02060c'))
-        self.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu);self.address='';self.hide()
-        self._page.renderProcessTerminated.connect(lambda *_:self.show_address(''))
+        self._page=PreviewPage(self.profile,self);self.setPage(self._page);self._page.setBackgroundColor(QColor('#05070b'))
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu);self.address='';self.turn=0;self.area=None;self.hide()
+        self.loadFinished.connect(self._arrived);self._page.renderProcessTerminated.connect(lambda *_:self.show_address(''))
 
     def show_address(self,address):
         if address==self.address:return
-        self.address=address;url=QUrl(address)
+        self.address=address;self.turn+=1;url=QUrl(address)
         port=url.port() if url.scheme()=='http' and url.host()=='127.0.0.1' else None
         self._page.port=self.interceptor.preview_port=port
-        self.load(url if port else QUrl('about:blank'))
+        if port:self.park();self.show();self.load(url)
+        else:self.hide();self.load(QUrl('about:blank'))
+
+    def park(self):
+        size=self.area.size() if self.area is not None else self.size();self.setGeometry(self.PARKED,0,max(200,size.width()),max(160,size.height()))
+
+    @property
+    def placed(self):return self.isVisible() and self.x()<self.PARKED
+
+    def _arrived(self,ok):
+        turn=self.turn
+        if not self.address:return
+        # Um respiro para fontes, imagens e a primeira animacao da pagina.
+        QTimer.singleShot(650 if ok else 50,lambda:self._photo(turn))
+
+    def _photo(self,turn):
+        if turn!=self.turn or not self.address:return
+        from PyQt6.QtCore import QBuffer,QByteArray,QIODevice
+        data='';picture=self.grab()
+        if not picture.isNull() and picture.width()>40:
+            if picture.width()>1600:picture=picture.scaledToWidth(1600,Qt.TransformationMode.SmoothTransformation)
+            raw=QByteArray();buffer=QBuffer(raw);buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+            if picture.save(buffer,'JPG',86):data='data:image/jpeg;base64,'+bytes(raw.toBase64()).decode('ascii')
+        self.portrait.emit(data)
 
 
 class ForgeController(QObject):
+    """A Forja mora na propria cena 3D (palco/forja.mjs): aqui ficam as fases, o motor e a previa."""
     snapshot_ready=pyqtSignal(object)
     validation_ready=pyqtSignal(object)
 
     def __init__(self,window):
         super().__init__(window)
-        self.window=window;self.phase='normal';self.generation=0;self.view=None
+        self.window=window;self.phase='normal';self.generation=0
         self._request=None;self._saved=[];self._polling=False;self._snapshot={};self._signature=''
-        self._deadline=0.;self._transition_started=False;self._entrance_started=False
-        self._command_serial=-1;self.preview=None
-        self.timer=QTimer(self);self.timer.setInterval(80);self.timer.timeout.connect(self._tick)
+        self._deadline=0.;self.preview=None;self._showing=False
+        self.timer=QTimer(self);self.timer.setInterval(60);self.timer.timeout.connect(self._tick)
         self.poll_timer=QTimer(self);self.poll_timer.setInterval(1000);self.poll_timer.timeout.connect(self._poll)
+        self.reveal_timer=QTimer(self);self.reveal_timer.setSingleShot(True);self.reveal_timer.timeout.connect(self._place_preview)
         self.snapshot_ready.connect(self._update)
         self.validation_ready.connect(self._validated)
         self._validating=None;self._validated_revisions=set()
         self._core_host=None;self._hud_sync=None
-        self._view_failed=False
         window._scene_stage.installEventFilter(self)
 
     @property
     def active(self):return self.phase!='normal'
 
     def _alive_stage(self):
-        """Com o palco, o holograma segue trabalhando atras da oficina."""
         return getattr(self.window,'_stage',None)
 
     def eventFilter(self,watched,event):
         if event.type()==QEvent.Type.Resize and self.active:self.layout()
         return False
 
-    def _create_view(self):
-        if self.view:
-            if self._view_failed:
-                self._view_failed=False
-                self._command_serial=-1
-                self.view.load(QUrl.fromLocalFile(str(SPATIAL/'forja.html')))
-            return
-        self.profile=QWebEngineProfile(self)
-        self.interceptor=ForgeRequests(self.profile);self.profile.setUrlRequestInterceptor(self.interceptor)
-        self.view=QWebEngineView(self.window._scene_stage)
-        self.view.setPage(ForgePage(self.profile,self.view))
-        self.view.page().setBackgroundColor(QColor('transparent' if self._alive_stage() else '#000000'))
-        self.view.page().urlChanged.connect(self._navigation)
-        self.view.page().renderProcessTerminated.connect(self._renderer_failed)
-        self.view.loadFinished.connect(self._loaded)
-        self.view.load(QUrl.fromLocalFile(str(SPATIAL/'forja.html')))
-        self.view.hide()
-
-    def _loaded(self,ok):
-        if ok and hasattr(self.window,'_dress'):self.window._dress(self.view,'forja.html')
-        if not ok:
-            self._view_failed=True
-            if self.active:self._fail('Nao consegui carregar a interface da Forja.')
-
-    def _renderer_failed(self,*_):
-        self._view_failed=True
-        if self.active:self._fail('A tela da Forja foi encerrada; o projeto foi preservado.')
-
-    def _navigation(self,url):
-        fragment=url.fragment()
-        if fragment.startswith('window-fullscreen-'):
-            self.window._fullscreen_key(self.window);return
-        if not fragment.startswith('forge-command-') or self.phase!='ready':return
-        try:
-            data=json.loads(unquote(fragment[len('forge-command-'):]))
-            if not isinstance(data,dict):return
-            serial=data.get('serial')
-            if type(serial) is not int or serial<=self._command_serial or data.get('action') not in ('prompt','exit'):return
-            self._command_serial=serial
-            data={key:value for key,value in data.items() if key in ('action','prompt')}
-            callback=getattr(self.window,'on_forge_command',None)
-            if callback:callback(data)
-        except (ValueError,TypeError):pass
+    def _scene(self,code):
+        """Fala com a cena da Forja no palco."""
+        self.window._stage_run('palco.forja && ('+code+')')
 
     def request(self,packet):
         action=packet.get('action')
@@ -141,14 +114,13 @@ class ForgeController(QObject):
             if self.active:
                 self._finish(packet,{'ok':self.phase=='ready','phase':self.phase});return
             from core.graphics_mode import light
-            if light():
-                self._finish(packet,{'ok':False,'error':'A Forja precisa da cena completa para mostrar a prévia. Desligue o modo gráfico leve em Configurações > Sistema e reabra o Jarvis.'});return
+            if light() or not self._alive_stage():
+                self._finish(packet,{'ok':False,'error':'A Forja precisa da cena 3D completa. Desligue o modo gráfico leve em Configurações > Sistema e reabra o Jarvis.'});return
             if not self.window._ready:
                 self._finish(packet,{'ok':False,'error':'Configure a IA principal antes de entrar na Forja.'});return
             self.window._cancel_neural_memory()
             self.generation+=1;self._request=packet;self.phase='preparing'
-            self._deadline=time.monotonic()+25;self._transition_started=False;self._entrance_started=False
-            self._signature=''
+            self._deadline=time.monotonic()+25;self._signature='';self._showing=False
             self._saved=[]
             self._old_style=self.window.hud.hud_style;self.window.hud.hud_style='core'
             for widget in self._ordinary_widgets():
@@ -156,13 +128,14 @@ class ForgeController(QObject):
             for animation in getattr(self.window,'_scene_animations',[]):animation.stop()
             self.window._settle_timer.stop()
             self.window._center_split.setGeometry(self.window._scene_stage.rect());self.window._center_split.show()
-            self._take_core()
-            self._create_view();self.layout();self.timer.start();return
+            self._take_core();self.layout();self.timer.start();return
         if action=='exit':
             if not self.active:self._finish(packet,{'ok':True,'phase':'normal'});return
             if self._request:self._finish(self._request,{'ok':False,'cancelled':True})
             self.generation+=1;self._request=packet;self.phase='exiting';self._deadline=time.monotonic()+12
-            self._exit_started=False;self._return_started=False;self.timer.start();self._place_preview();return
+            self.poll_timer.stop();self._drop_preview();self._mouse(False);self.window._center_split.show()
+            self.window._stage_run('window.exitForgeTransition && window.exitForgeTransition('+json.dumps({'reduced':self.window.hud.motion_reduced})+')')
+            self.timer.start();return
         if action=='snapshot':self._update(packet.get('snapshot',{}));self._finish(packet,{'ok':True});return
         self._finish(packet,{'ok':False,'error':'Comando de cena desconhecido.'})
 
@@ -186,23 +159,53 @@ class ForgeController(QObject):
 
     def layout(self):
         if not self.active:return
-        if self.view:self.view.setGeometry(self.window._scene_stage.rect().adjusted(0,0,0,-self.window._dock_reserved()))
         core=getattr(self.window.hud,'_spatial_core',None)
         if self._core_host and core:core.setGeometry(self.window._scene_stage.rect())
-        if self.phase in ('preparing','travelling','blackout','returning'):
+        if self.phase in ('preparing','travelling','exiting'):
             self.window._center_split.setGeometry(self.window._scene_stage.rect())
-        if self.view and self.phase in ('blackout','emerging','ready','exiting'):self.view.raise_()
-        self._place_preview()
+        if self.preview:
+            self.preview.area=self._area()
+            if self.preview.placed:self.preview.setGeometry(self.preview.area)
+            else:self.preview.park()
+            if self._showing:self._scene('palco.forja.moldura('+json.dumps(self._box())+')')
+
+    def _area(self):
+        """O resultado ocupa a cena; a esquerda fica o painel pequeno do andamento."""
+        room=self.window._scene_stage.rect();w,h=room.width(),room.height()
+        if w<860:return room.adjusted(16,16,-16,-round(h*.34))
+        side=min(330,round(w*.24))+40;wide=w-side-44;tall=h-148
+        return QRect(side,72,max(200,wide),max(160,tall))
+
+    def _box(self):
+        area=self._area();return {'x':area.x(),'y':area.y(),'w':area.width(),'h':area.height()}
+
+    def _mouse(self,on):
+        """O palco recebe o mouse so na Forja: e dele o botao de sair do painel."""
+        stage=self._alive_stage()
+        if stage is not None and hasattr(stage,'setAttribute'):stage.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents,not on)
+
+    def on_scene(self,value):
+        """Avisos da cena: `aberta` quando os blocos sairam da frente, `sair` pelo botao do painel."""
+        if value=='aberta' and self.phase=='ready':self._place_preview()
+        elif value=='sair' and self.phase=='ready':
+            callback=getattr(self.window,'on_forge_command',None)
+            if callback:callback({'action':'exit'})
+
+    def _portrait(self,picture):
+        if self.phase!='ready' or not self.preview or not self.preview.address:return
+        self._showing=True;self.reveal_timer.start(9000)
+        self._scene('palco.forja.revelar('+json.dumps(self._box())+','+json.dumps(picture)+')')
 
     def _place_preview(self):
-        preview=self.preview
-        if not preview:return
-        visible=self.phase=='ready' and bool(preview.address)
-        if visible:
-            area=self.view.geometry();side=max(260,min(360,round(area.width()*.25)))+60
-            preview.setGeometry(area.x()+side,area.y()+18,max(200,area.width()-side-20),max(160,area.height()-36))
-        if visible!=preview.isVisible():preview.setVisible(visible)
-        if visible:self.view.show();self.view.raise_();preview.raise_()
+        self.reveal_timer.stop();preview=self.preview
+        if not preview or self.phase!='ready' or not preview.address or not self._showing:return
+        preview.area=self._area();preview.setGeometry(preview.area);preview.show();preview.raise_()
+        if getattr(self.window,'_dock',None) and self.window._dock.isVisible():self.window._dock.raise_()
+        if getattr(self.window,'_floating_controls',None):self.window._floating_controls.raise_()
+
+    def _drop_preview(self):
+        self.reveal_timer.stop();self._showing=False
+        if self.preview:self.preview.show_address('');self.preview.hide()
 
     def _take_core(self):
         core=getattr(self.window.hud,'_spatial_core',None)
@@ -232,79 +235,29 @@ class ForgeController(QObject):
         if not self.active:self.timer.stop();return
         if time.monotonic()>self._deadline and self.phase!='ready':
             self._fail('A transicao da Forja nao concluiu. Restaurei o Jarvis; o projeto permanece salvo.');return
-        core=getattr(self.window.hud,'_spatial_core',None)
+        core=getattr(self.window.hud,'_spatial_core',None);token=self.generation
+        if not core or not core._ready:return
         if self.phase=='preparing':
-            if not core or not core._ready or not self.view:return
-            token=self.generation
-            self.view.page().runJavaScript('Boolean(window.forgeReady)',lambda ready:self._begin_travel(ready,token))
-        elif self.phase=='travelling' and core:
-            token=self.generation
-            core.page().runJavaScript('window.forgeTransitionPhase',lambda phase:self._blackout(phase,token))
-        elif self.phase=='emerging' and self.view:
-            token=self.generation
-            self.view.page().runJavaScript('window.forgeScenePhase',lambda phase:self._ready(phase,token))
-        elif self.phase=='blackout' and time.monotonic()>=self._black_until:
-            self.phase='emerging'
-            self.view.page().runJavaScript('window.beginForgeEntrance && window.beginForgeEntrance('+json.dumps({'reduced':self.window.hud.motion_reduced})+')')
-        elif self.phase=='exiting':
-            if not self._exit_started:
-                self._exit_started=True
-                if self.view and self.view.isVisible():self.view.page().runJavaScript('window.exitForgeScene && window.exitForgeScene('+json.dumps({'reduced':self.window.hud.motion_reduced})+')')
-                else:self._return('exited',self.generation)
-            elif self.view:
-                token=self.generation
-                self.view.page().runJavaScript('window.forgeScenePhase',lambda phase:self._return(phase,token))
-        elif self.phase=='returning' and core:
-            token=self.generation
-            core.page().runJavaScript('window.forgeTransitionPhase',lambda phase:self._returned(phase,token))
-
-    def _begin_travel(self,ready,token):
-        if token!=self.generation or self.phase!='preparing' or not ready:return
-        core=getattr(self.window.hud,'_spatial_core',None)
-        if core:core.page().runJavaScript('!window.neuralMemoryDiagnostics?.().active',lambda settled:self._start_travel(settled,token))
+            core.page().runJavaScript('!window.neuralMemoryDiagnostics?.().active',lambda settled:self._start_travel(settled,token))
+        elif self.phase in ('travelling','exiting'):
+            core.page().runJavaScript('window.forgeTransitionPhase',lambda phase:self._moved(phase,token))
 
     def _start_travel(self,settled,token):
         if token!=self.generation or self.phase!='preparing' or not settled:return
         self._take_core()
         self.phase='travelling';core=self.window.hud._spatial_core
         core.page().runJavaScript('window.enterForgeTransition && window.enterForgeTransition('+json.dumps({'reduced':self.window.hud.motion_reduced})+')')
-        space=getattr(self.window,'_space_view',None)
-        if space:space.page().runJavaScript('window.enterForgeTransition && window.enterForgeTransition('+json.dumps({'reduced':self.window.hud.motion_reduced})+')')
 
-    def _blackout(self,phase,token):
-        if token!=self.generation or self.phase!='travelling' or phase!='blackout':return
-        self.phase='blackout';self._black_until=time.monotonic()+.24
-        self.window._center_split.hide();self.view.show();self.view.raise_()
-        self.view.page().runJavaScript('window.updateForge && window.updateForge({visible:true})')
-        core=getattr(self.window.hud,'_spatial_core',None)
-        if core:core.hide()
-        space=getattr(self.window,'_space_view',None)
-        if self._alive_stage():self.window._stage_run('palco.workshop(true)')
-        elif space:space.sync({'visible':False})
-
-    def _ready(self,phase,token):
-        if token!=self.generation or self.phase!='emerging' or phase!='ready':return
-        self.phase='ready';self.timer.stop();self.poll_timer.start();self._poll()
-        self.window._dock.input.setFocus()
-        self._finish(self._request,{'ok':True,'phase':'ready'});self._request=None
-
-    def _return(self,phase,token):
-        if token!=self.generation or self.phase!='exiting' or phase!='exited':return
-        self.phase='returning';self.poll_timer.stop();self.window._center_split.show()
-        core=getattr(self.window.hud,'_spatial_core',None)
-        if self.view:self.view.hide()
-        if core:
-            core.show();core.raise_();core.sync({**core._payload,'visible':True})
-            core.page().runJavaScript('window.exitForgeTransition && window.exitForgeTransition('+json.dumps({'reduced':self.window.hud.motion_reduced})+')')
-        else:self._returned('normal',token)
-        space=getattr(self.window,'_space_view',None)
-        if space:
-            space.sync({'visible':True})
-            space.page().runJavaScript('window.exitForgeTransition && window.exitForgeTransition()')
-
-    def _returned(self,phase,token):
-        if token!=self.generation or self.phase!='returning' or phase!='normal':return
-        packet=self._request;self._restore();self._finish(packet,{'ok':True,'phase':'normal'})
+    def _moved(self,phase,token):
+        """A cena avisa em que ponto esta: `blackout` e o espaco pronto, `normal` e o holograma de volta."""
+        if token!=self.generation:return
+        if self.phase=='travelling' and phase=='blackout':
+            self.phase='ready';self.timer.stop();self.window._center_split.hide();self._mouse(True)
+            self._scene("palco.forja.estado({state:'idle',activities:[]})")
+            self.poll_timer.start();self._poll()
+            self._finish(self._request,{'ok':True,'phase':'ready'});self._request=None
+        elif self.phase=='exiting' and phase=='normal':
+            packet=self._request;self._restore();self._finish(packet,{'ok':True,'phase':'normal'})
 
     def _poll(self):
         runtime=getattr(self.window,'_forge_runtime',None)
@@ -330,8 +283,6 @@ class ForgeController(QObject):
         if (type(snapshot.get('serial')) is int and type(self._snapshot.get('serial')) is int
                 and snapshot['serial']<self._snapshot['serial']):return
         self._snapshot=snapshot
-        preview=QUrl(str(snapshot.get('preview_url') or ''))
-        self.interceptor.preview_port=preview.port() if preview.scheme()=='http' and preview.host()=='127.0.0.1' else None
         revision=snapshot.get('candidate_revision')
         candidate=snapshot.get('candidate_preview_url')
         project=snapshot.get('project') or {}
@@ -355,12 +306,18 @@ class ForgeController(QObject):
         projected=project_snapshot(snapshot)
         address=str(projected.pop('preview_url') or '');projected['has_preview']=bool(address)
         shown=getattr(self,'preview',None)
-        if address and shown is None:shown=self.preview=ForgePreview(self.window._scene_stage)
-        if shown:shown.show_address(address);self._place_preview()
+        # Enquanto ele trabalha, quem aparece e a construcao; a previa volta quando a etapa termina.
+        working=projected.get('state')=='running' or snapshot.get('command_pending') is True
+        if address and not working and shown is None:
+            shown=self.preview=ForgePreview(self.window._scene_stage);shown.portrait.connect(self._portrait)
+        if shown:
+            wanted='' if working else address
+            if wanted!=shown.address:self.reveal_timer.stop();self._showing=False
+            shown.area=self._area();shown.show_address(wanted)
         signature=json.dumps(projected,sort_keys=True,ensure_ascii=False,default=str)
-        if self.phase=='ready' and self.view and signature!=self._signature:
+        if self.phase=='ready' and signature!=self._signature:
             self._signature=signature
-            self.view.page().runJavaScript('window.updateForge && window.updateForge('+json.dumps(projected,ensure_ascii=False,default=str)+')')
+            self._scene('palco.forja.estado('+json.dumps(projected,ensure_ascii=False,default=str)+')')
             callback=getattr(self.window,'on_forge_snapshot',None)
             if callback:callback(snapshot)
 
@@ -378,27 +335,21 @@ class ForgeController(QObject):
         self._poll()
 
     def _restore(self):
+        moving=self.phase!='normal'
         self.generation+=1;self.phase='normal';self.timer.stop();self.poll_timer.stop()
-        self._polling=False;self._validating=None;self._place_preview()
-        if self.view:
-            self.view.page().runJavaScript('window.updateForge && window.updateForge({visible:false})');self.view.hide()
+        self._polling=False;self._validating=None;self._drop_preview();self._mouse(False)
         self.window.hud.hud_style=getattr(self,'_old_style',self.window.hud.hud_style)
         core=getattr(self.window.hud,'_spatial_core',None)
         if core:
             core.show();core.sync({**core._payload,'visible':True})
-            core.page().runJavaScript('window.exitForgeTransition && window.exitForgeTransition({reduced:true})')
+            if moving:core.page().runJavaScript('window.exitForgeTransition && window.exitForgeTransition({reduced:true})')
         self._release_core()
         for widget,visible in self._saved:widget.setVisible(visible)
         self._saved=[];self._request=None
         self.window._center_split.show();self.window._layout_scene()
         if not getattr(self.window,'_pins_restored',True):QTimer.singleShot(0,self.window._restore_saved_pins)
-        space=getattr(self.window,'_space_view',None)
-        if space:
-            space.sync({'visible':True})
-            space.page().runJavaScript('window.exitForgeTransition && window.exitForgeTransition({reduced:true})')
 
     def _fail(self,message):
-        self._view_failed=True
         packet=self._request;self._restore();self._finish(packet,{'ok':False,'error':message})
         self.window._log.append_log('SYS: '+message)
         callback=getattr(self.window,'on_forge_scene_failure',None)
@@ -416,4 +367,5 @@ class ForgeController(QObject):
         self._polling=False;self._validating=None;self.phase='normal'
         self._release_core()
         self._finish(self._request,{'ok':False,'cancelled':True});self._request=None
-        if self.view:self.view.stop();self.view.close()
+        self.reveal_timer.stop()
+        if self.preview:self.preview.stop();self.preview.close()

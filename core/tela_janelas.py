@@ -44,6 +44,11 @@ class Camada(QWidget):
         # Um fio de transparencia na janela inteira: sem ele, alguns drivers tratam a camada como opaca.
         self.setWindowOpacity(.996);self._places={};self._antes=None;self._vidro=_vidro();self._mascara=self._vidro=='mascara'
 
+    def _surgir(self):
+        """Uma janela transparente do tamanho da tela nasce preta: ela so aparece depois de pintada."""
+        from core.video import sem_piscar
+        if not self.isVisible():sem_piscar(self,self.show,420)
+
     def avoid(self,rect):
         """Lugar do holograma, para nada ficar embaixo dele."""
         value=[rect.x()-self.x(),rect.y()-self.y(),rect.width(),rect.height()] if rect is not None and self.geometry().intersects(rect) else None
@@ -52,15 +57,15 @@ class Camada(QWidget):
     def put(self,rows):
         self.view.run('palco.quadro.set('+json.dumps(rows,ensure_ascii=False)+')')
         if not self.isVisible():
-            if not self._vidro and rows:self._fotografar();QTimer.singleShot(1900,self._conferir)
-            self.show()
+            if not self._vidro and rows:self._fotografar();QTimer.singleShot(1900,self._conferir);return
+            self._surgir()
 
     def fixar(self,rows):
         """Pecas 3D que acompanham no Astral, por cima do Windows."""
         self._fixas={f"fixo {row['id']}":tuple(row['caixa']) for row in rows};self.view.run('palco.fixos?.set('+json.dumps(rows,ensure_ascii=False)+')')
         if rows and not self.isVisible():
-            if not self._vidro:self._fotografar();QTimer.singleShot(1900,self._conferir)
-            self.show()
+            if not self._vidro:self._fotografar();QTimer.singleShot(1900,self._conferir);return
+            self._surgir()
         if self._mascara:self._recortar()
 
     def lugares(self,places):
@@ -87,15 +92,26 @@ class Camada(QWidget):
         return _monitor(self.geometry().center())
 
     def _fotografar(self):
-        try:self._antes=self._foto()
-        except Exception:self._antes=None
+        """A tela como estava, tirada em outra linha; a camada aparece assim que a foto existir."""
+        self._em_outra_linha(lambda image:(setattr(self,'_antes',image),self._surgir()))
+
+    def _em_outra_linha(self,depois):
+        point=None if len(QGuiApplication.screens())==1 else self._fisico();box=[]
+        def work():
+            from core import visao
+            try:box.append(visao.grab(point)[0])
+            except Exception:box.append(None)
+        def look():
+            if not box:return
+            timer.stop();timer.deleteLater();depois(box[0])
+        timer=QTimer(self);timer.setInterval(15);timer.timeout.connect(look);timer.start();threading.Thread(target=work,daemon=True,name='FotoDoAstral').start()
 
     def _conferir(self):
         """A camada ficou mesmo transparente neste Windows? Se virou um pano preto, recorta na hora."""
         if self._antes is None or not self.isVisible():return
-        antes,self._antes=self._antes,None
-        try:depois=self._foto()
-        except Exception:return
+        antes,self._antes=self._antes,None;self._em_outra_linha(lambda depois:self._comparar(antes,depois) if depois is not None and self.isVisible() else None)
+
+    def _comparar(self,antes,depois):
         w,h=self.width(),self.height();boxes=[(box.x()/w,box.y()/h,(box.x()+box.width())/w,(box.y()+box.height())/h) for box in self._caixas(40)];bad=tapou(antes,depois,boxes)
         if bad is None:return
         self._vidro='mascara' if bad else 'ok';_guardar_vidro(self._vidro)
@@ -153,7 +169,9 @@ class TelaShell:
         self._tela_sync([{'id':key,**tela.publico(item)} for key,item in tela.itens().items()])
 
     def _tela_sync(self,rows):
-        self._tela_rows=rows;self._tela_live(rows);control=getattr(self,'_spectro_controller',None);outside=bool(control and control.active and control.window)
+        self._tela_rows=rows;self._tela_live(rows)
+        if rows and hasattr(self,'_stage_icons'):self._zelador.acordar()
+        control=getattr(self,'_spectro_controller',None);outside=bool(control and control.active and control.window)
         if outside:
             from core import ajustes
             pins=ajustes.valor('astral_fixos')=='sim' and bool(getattr(self,'_pin_previews',None));layer=getattr(self,'_tela_camada',None)

@@ -189,9 +189,9 @@ def region(text,monitor):
     return round(monitor[0]+x*w),round(monitor[1]+y*h),round(monitor[0]+min(1,x+ww)*w),round(monitor[1]+min(1,y+hh)*h)
 
 
-def alvos(text):
+def alvos(text,para=''):
     """Retangulos do que marcar: numeros, textos, janelas ou regioes."""
-    from core import maos,olhos
+    from core import maos,olhos,poder
     scene=olhos.last();rows=[]
     if not scene or time.monotonic()-scene.at>240:scene=olhos.observe()
     if area:=region(text,scene.monitor):return [(area,'região')]
@@ -201,7 +201,7 @@ def alvos(text):
         if said in ('janela','esta janela','a janela','janela da frente') and scene.front:rows.append((scene.front['rect'],scene.front['title']));continue
         window=next((item for item in [scene.front,*scene.others] if item and said.startswith('janela ') and plain(part[7:]) in plain(item['title']+' '+item['app'])),None)
         if window:rows.append((window['rect'],window['title']));continue
-        x,y,item,_=maos.locate(part);rows.append((item.rect,item.name) if item is not None else ((x-22,y-22,x+22,y+22),'ponto'))
+        x,y,item,_=maos.locate(part,scene if scene is not None and time.monotonic()-scene.at<2.5 else None,para,poder.texto());rows.append((item.rect,item.name) if item is not None else ((x-22,y-22,x+22,y+22),'ponto'))
     return rows
 
 
@@ -214,7 +214,7 @@ def comando(p,player=None):
         if forma=='limpar':return {'ok':True,'apagadas':player.on_gui(lambda:quadro(owner).clear())}
         if forma not in FORMAS:raise ValueError('Forma desconhecida. Use: '+', '.join(FORMAS)+' ou limpar.')
         if not p.get('alvo'):raise ValueError('Diga o que marcar: número do olhar, texto que aparece ou "x,y,largura,altura" de 0 a 1.')
-        rows=alvos(p['alvo']);notes=dict.fromkeys(filter(None,[presenca.clear(player,((rect[0]+rect[2])//2,(rect[1]+rect[3])//2),exigir=False) for rect,_ in rows]));seconds=float(p.get('segundos',14));color=biblioteca.cor(p.get('cor'))
+        rows=alvos(p['alvo'],str(p.get('para') or ''));notes=dict.fromkeys(filter(None,[presenca.clear(player,((rect[0]+rect[2])//2,(rect[1]+rect[3])//2),exigir=False) for rect,_ in rows]));seconds=float(p.get('segundos',14));color=biblioteca.cor(p.get('cor'))
         def work():
             board=quadro(owner)
             for n,(rect,_) in enumerate(rows,1):board.add(rect,forma,p.get('legenda','') if n==1 else '',color,seconds,n)

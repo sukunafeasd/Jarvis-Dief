@@ -48,7 +48,8 @@ class SpectroTests(unittest.TestCase):
         self.assertFalse(window.timer.isActive());self.assertFalse(self.controller.active)
 
     def test_screen_controls_work_without_voice(self):
-        self.start();strip=self.controller.strip;self.assertTrue(strip.isVisible())
+        self.start();strip=self.controller.strip;self.assertFalse(strip.isVisible())  # sem barra por cima por padrao
+        self.controller.apply('controls',{});self.assertTrue(strip.isVisible())       # a pessoa pede a barra do chat
         observer=self.controller.observer;self.assertTrue(observer.enabled)
         strip.buttons['watch'].click();self.assertFalse(observer.enabled);self.assertEqual(strip.state.text(),'Observação pausada')
         strip.buttons['watch'].click();self.assertTrue(observer.enabled)

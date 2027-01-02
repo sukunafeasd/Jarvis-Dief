@@ -35,7 +35,8 @@ def jogar(said):
     before={item.pid for item in psutil.process_iter()}
     if game['loja']=='Riot':
         import subprocess
-        subprocess.Popen([r'C:\Riot Games\Riot Client\RiotClientServices.exe','--launch-product='+game['id'],'--launch-patchline=live'])
+        from core.sem_admin import lancar
+        lancar([r'C:\Riot Games\Riot Client\RiotClientServices.exe','--launch-product='+game['id'],'--launch-patchline=live'])
     else:
         from core.pc import _start
         _start(f"steam://rungameid/{game['id']}" if game['loja']=='Steam' else f"com.epicgames.launcher://apps/{game['id']}?action=launch&silent=true")
@@ -118,20 +119,11 @@ def _tecla(code):
 
 
 def tocando():
-    """O que o Spotify diz na propria janela: 'Artista - Musica'. None parado ou fechado."""
-    if not WINDOWS:return None
-    import ctypes
-    import psutil
-    from ctypes import wintypes
-    pids={item.pid for item in psutil.process_iter(['name']) if (item.info['name'] or '').lower()=='spotify.exe'};found=[]
-    if not pids:return None
-    user=ctypes.windll.user32;prototype=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
-    def visit(handle,_):
-        pid=wintypes.DWORD();user.GetWindowThreadProcessId(wintypes.HWND(handle),ctypes.byref(pid));size=user.GetWindowTextLengthW(wintypes.HWND(handle))
-        # Vale tambem com o Spotify minimizado.
-        if pid.value in pids and size and user.IsWindowVisible(wintypes.HWND(handle)):text=ctypes.create_unicode_buffer(size+1);user.GetWindowTextW(wintypes.HWND(handle),text,size+1);found.append(text.value)
-        return True
-    user.EnumWindows(prototype(visit),0);return next((title for title in found if ' - ' in title),None)
+    """'Artista - Musica' do que toca no Spotify, no aplicativo ou escondido. None parado ou fechado."""
+    from core import spotify_app
+    if now:=spotify_app.titulo():return now
+    if spotify_app.no_navegador() and (now:=spotify_app.agora_navegador()):return now['titulo']+(' - '+now['artista'] if now['artista'] else '')
+    return None
 
 
 def musica(action,said=''):
@@ -141,18 +133,41 @@ def musica(action,said=''):
     if action=='tocar' and said:
         from core import ajustes
         if ajustes.valor('musica')=='youtube' and 'spotify' not in plain(said):return _youtube(said)
-        return _spotify(said)
+        return _audivel(_spotify(said))
     if action not in TECLAS:raise ValueError('Ações: tocar, pausar, proxima, anterior, tocando.')
+    from core import spotify_app
+    if spotify_app.no_navegador() and not spotify_app.titulo():
+        now=spotify_app.comando_navegador(action)
+        if now:return {'pausado':True,'conferido':True} if action=='pausar' and not now['tocando'] else {'tocando':now['titulo'],'artista':now['artista'],'conferido':now['tocando']}
     if not WINDOWS:raise ValueError('O controle de música funciona no Windows.')
     before=tocando()
     if action=='tocar' and before:return {'tocando':before,'ja_estava':True}
     if action=='pausar' and before is None and _spotify_aberto():return {'pausado':True,'ja_estava':True}
-    _tecla(TECLAS[action])
-    for _ in range(12):
+    if action=='tocar' and not before and (now:=spotify_app.continuar()):return _audivel({**now,'resolvi':'o Spotify estava fechado; abri por trás e continuei de onde parou'})
+    # Com o Spotify aberto a ordem vai so para ele; sem ele, a tecla de midia serve para qualquer tocador.
+    direct=_spotify_aberto() and spotify_app.comando_app(action)
+    if not direct:_tecla(TECLAS[action])
+    for turn in range(14):
         time.sleep(.25);now=tocando()
+        if turn==6 and direct and now==before:_tecla(TECLAS[action])
         if action=='pausar' and before and now is None:return {'pausado':True,'conferido':True}
         if action in ('tocar','proxima','anterior') and now and now!=before:return {'tocando':now,'conferido':True}
     return {'comando_enviado':True,'nota':'Mandei o comando de mídia do Windows. Não consigo ler o nome da música nesse aplicativo.'}
+
+
+def _audivel(result):
+    """Tocar no mudo nao e tocar: se o som do computador esta zerado, ele volta."""
+    if not result.get('tocando') or not WINDOWS:return result
+    try:
+        from ctypes import POINTER,cast
+        import comtypes
+        from comtypes import CLSCTX_ALL
+        from pycaw.pycaw import AudioUtilities,IAudioEndpointVolume
+        comtypes.CoInitialize();volume=cast(AudioUtilities.GetSpeakers().Activate(IAudioEndpointVolume._iid_,CLSCTX_ALL,None),POINTER(IAudioEndpointVolume));done=[]
+        if volume.GetMute():volume.SetMute(0,None);done.append('o som estava no mudo; tirei')
+        if volume.GetMasterVolumeLevelScalar()<.04:volume.SetMasterVolumeLevelScalar(.25,None);done.append('o volume estava em zero; deixei em 25%')
+    except Exception as error:print('[Musica] som:',type(error).__name__);return result
+    return {**result,'resolvi':'; '.join([item for item in (result.get('resolvi'),) if item]+done)} if done else result
 
 
 def _youtube(said):
@@ -167,24 +182,5 @@ def _spotify_aberto():
 
 
 def _spotify(said):
-    """Procura no Spotify pela sessao ligada e manda o aplicativo tocar."""
-    from urllib.parse import quote
-    from core import conexoes
-    from core.pc import _start
-    if not conexoes.ligada('spotify_web'):
-        _start('spotify:search:'+quote(said));return {'abri_a_busca':said,'nota':'Abri a busca no Spotify. Para eu achar e tocar sozinho, ligue o Spotify em Conexões: é um clique.'}
-    kind='playlist' if re.search(r'\bplaylist\b',plain(said)) else 'album' if re.search(r'\balbum\b',plain(said)) else 'artist' if re.search(r'^(?:algo d[aeo]|musicas? d[aeo]|artista)\b',plain(said)) else 'track';clean=re.sub(r'(?i)\b(?:a |minha )?(?:playlist|álbum|album|artista|m[uú]sicas? d[aeo]|algo d[aeo]|m[uú]sica)\b','',said).strip() or said
-    from core.navegador import navegador
-    async def work(page,_):
-        await page.goto(f"https://open.spotify.com/search/{quote(clean)}{'' if kind=='track' else '/'+kind+'s'}",wait_until='domcontentloaded',timeout=30000);link=page.locator(f'main a[href^="/{kind}/"]').first
-        try:await link.wait_for(timeout=15000)
-        except Exception:return None
-        return [await link.get_attribute('href'),(await link.inner_text()).split('\n')[0]]
-    found=navegador().usar(work,55)
-    if not found:raise ValueError(f'O Spotify não mostrou resultado para "{clean}".')
-    before=tocando();_start('spotify:'+kind+':'+found[0].split('/')[2].split('?')[0])
-    for turn in range(24):
-        time.sleep(.5);now=tocando()
-        if now and now!=before:return {'tocando':now,'conferido':True}
-        if turn==7 and WINDOWS:_tecla(TECLAS['tocar'])
-    return {'abri':found[1],'nota':'Abri no Spotify, mas não vi começar a tocar. Confira o aplicativo.'}
+    from core import spotify_app
+    return spotify_app.tocar(said)

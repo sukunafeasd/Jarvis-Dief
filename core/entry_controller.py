@@ -71,6 +71,9 @@ def explain(error,stage='lookup'):
         return 'Acesso negado pelo Windows','Um arquivo da instalação está em uso ou protegido. Feche outras cópias do Jarvis e tente novamente.'
     if isinstance(error,OSError) and getattr(error,'errno',None)==28 or getattr(error,'winerror',None)==112:
         return 'Espaço em disco insuficiente','Libere pelo menos 3 GB na unidade do Windows e tente novamente.'
+    from core import release_identity
+    if release_identity.TEST_CHANNEL and (type(error).__name__=='InvalidSignature' or isinstance(error,ValueError) and 'artefato local' in str(error).casefold()):
+        return 'Pacote de teste incompleto','Faltam arquivos ao lado do instalador. Extraia o ZIP inteiro numa pasta nova e abra por lá.'
     if type(error).__name__=='InvalidSignature':
         return 'Pacote rejeitado','A assinatura não confere com a chave oficial. Nada foi instalado.'
     if isinstance(error,FileNotFoundError):
@@ -100,7 +103,7 @@ class EntryController:
         if status=='blocked':
             return Plan('unlock','Permissões da versão antiga','A versão anterior rodava como administrador e deixou arquivos que esta conta não pode ler. '
                 'O Windows vai pedir sua confirmação uma única vez. Seus dados não são alterados.',report=report)
-        if status=='absent':return Plan('install','Pronto para instalar','O Jarvis será instalado somente para esta conta do Windows, sem privilégios de administrador.',report=report)
+        if status=='absent':return Plan('install','Pronto para instalar','Fica só nesta conta do Windows e abre como administrador, para fazer o que você pedir.',report=report)
         if status=='damaged':
             if not requested and self.newer_installer(report['current']):
                 try:release=self.lookup(8)
@@ -124,7 +127,7 @@ class EntryController:
                 return Plan('unavailable',title,text+' A '+report['current']+' continua instalada e pronta para abrir.',report=report)
             if version(release['version'])>version(report['current']):
                 return Plan('update','Atualização disponível','Da '+report['current']+' para a '+release['version']+'. Contas, memória e preferências continuam no lugar.',release=release,report=report)
-        return Plan('open','Abrindo o Jarvis',report=report)
+        return Plan('open','Verificando o Jarvis',report=report)
 
     def newer_installer(self,current):
         if version(VERSION)<=version(current):return False

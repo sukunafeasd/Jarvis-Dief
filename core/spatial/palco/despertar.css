@@ -1,0 +1,46 @@
+/* A conta chegando: medalhao em camadas de profundidade, letreiro no alto e a ficha embaixo. */
+.despertar{position:absolute;inset:0;pointer-events:none;visibility:hidden;opacity:0;color:var(--text);perspective:1100px;--d:calc(var(--r,150px)*2)}
+.despertar[data-on=sim]{visibility:visible;opacity:1}
+.despertar .detectada{position:absolute;left:50%;top:9.5vh;transform:translateX(-50%);text-align:center;opacity:0}
+.despertar .detectada b{display:block;font:600 clamp(24px,2.7vw,42px)/1.1 var(--display);text-shadow:0 0 30px var(--bg),0 0 22px color-mix(in srgb,var(--accent) 55%,transparent)}
+.despertar .detectada i{display:inline-block;font-style:normal;opacity:0;transform:translateY(14px) rotateX(70deg);filter:blur(8px)}
+.despertar .detectada u{display:block;height:2px;margin-top:16px;text-decoration:none;background:linear-gradient(90deg,transparent,var(--accent) 20%,var(--text) 50%,var(--accent) 80%,transparent);transform:scaleX(0);box-shadow:0 0 18px var(--accent)}
+.despertar:is([data-fase=detecta],[data-fase=chega],[data-fase=trava],[data-fase=conecta],[data-fase=treme]) .detectada{opacity:1}
+.despertar:is([data-fase=detecta],[data-fase=chega],[data-fase=trava],[data-fase=conecta],[data-fase=treme]) .detectada i{opacity:1;transform:none;filter:none;transition:opacity .35s,transform .5s cubic-bezier(.2,1.3,.4,1),filter .35s;transition-delay:calc(var(--i)*.030s)}
+.despertar:is([data-fase=detecta],[data-fase=chega],[data-fase=trava],[data-fase=conecta],[data-fase=treme]) .detectada u{transform:none;transition:transform .9s .1s cubic-bezier(.2,.8,.2,1)}
+.despertar[data-fase=quebra] .detectada{opacity:0;transform:translateX(-50%) scale(1.06);filter:blur(7px);transition:.45s}
+/* medalhao */
+.despertar .medalhao{position:absolute;left:50%;top:calc(50% - 1.9vh);width:0;height:0;transform-style:preserve-3d;opacity:0}
+.despertar .giro{position:absolute;transform-style:preserve-3d;transform:translateZ(-900px) rotateY(-250deg) rotateX(28deg) scale(.5)}
+.despertar .camada{position:absolute;left:calc(var(--d)/-2);top:calc(var(--d)/-2);width:var(--d);height:var(--d);border-radius:50%}
+.despertar .rosto{transform:translateZ(34px);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 85%,var(--text)),0 0 60px -6px var(--accent),inset 0 0 40px #0008}
+.despertar .lente{transform:translateZ(62px);background:linear-gradient(118deg,transparent 30%,#ffffff38 44%,#ffffff12 52%,transparent 62%);background-size:260% 100%;background-position:130% 0}
+.despertar .aro-a,.despertar .aro-b,.despertar .aro-c{--w:3px;background:conic-gradient(from 0deg,var(--accent) 0 16%,transparent 16% 20%,var(--accent2) 20% 46%,transparent 46% 50%,var(--accent) 50% 82%,transparent 82% 86%,var(--warm) 86% 96%,transparent 96%);-webkit-mask:radial-gradient(closest-side,transparent calc(100% - var(--w)),#000 calc(100% - var(--w) + .6px));mask:radial-gradient(closest-side,transparent calc(100% - var(--w)),#000 calc(100% - var(--w) + .6px))}
+.despertar .aro-a{scale:1.20;transform:translateZ(6px);animation:despertar-gira 7s linear infinite}
+.despertar .aro-b{--w:12px;scale:1.34;transform:translateZ(-34px);background:repeating-conic-gradient(from 0deg,color-mix(in srgb,var(--accent) 75%,transparent) 0 .7deg,transparent .7deg 4deg);animation:despertar-gira 16s linear infinite reverse}
+.despertar .aro-c{--w:2px;scale:1.56;transform:translateZ(-70px);opacity:.75;animation:despertar-gira 11s linear infinite}
+@keyframes despertar-gira{to{rotate:1turn}}
+.despertar:is([data-fase=chega],[data-fase=trava],[data-fase=conecta],[data-fase=treme]) .medalhao{opacity:1;transition:opacity .25s}
+.despertar:is([data-fase=chega],[data-fase=trava],[data-fase=conecta],[data-fase=treme]) .giro{transform:rotateY(-9deg) rotateX(5deg);transition:transform .84s cubic-bezier(.16,1.02,.3,1.01)}
+.despertar:is([data-fase=trava],[data-fase=conecta]) .giro{transform:rotateY(8deg) rotateX(-3deg);transition:transform 1.3s ease-in-out}
+.despertar:is([data-fase=conecta],[data-fase=treme]) .lente{background-position:-60% 0;transition:background-position .8s ease-out}
+.despertar[data-fase=treme] .giro{animation:despertar-treme .5s linear forwards}
+@keyframes despertar-treme{0%{transform:rotateY(4deg)}20%{transform:translate(2px,-1px) rotate(.6deg)}40%{transform:translate(-3px,2px) rotate(-1deg)}60%{transform:translate(5px,-3px) rotate(1.4deg) scale(.985)}80%{transform:translate(-6px,4px) rotate(-1.8deg) scale(.97)}100%{transform:scale(.955)}}
+.despertar[data-fase=treme] .rosto{filter:brightness(1.5) saturate(1.2);transition:filter .5s ease-in}
+.despertar[data-fase=quebra] .medalhao{opacity:1}.despertar[data-fase=quebra] :is(.rosto,.lente){opacity:0}
+.despertar[data-fase=quebra] .giro{transform:scale(1.9);opacity:0;transition:transform .7s cubic-bezier(.1,.8,.3,1),opacity .55s}
+/* ficha */
+.despertar .ficha{position:absolute;left:50%;top:calc(50% - 1.9vh + var(--r,150px)*1.72);transform:translate(-50%,26px);text-align:center;opacity:0;white-space:nowrap}
+.despertar .ficha strong{display:block;font:600 clamp(26px,2.5vw,40px)/1.1 var(--display);text-shadow:0 0 26px var(--bg)}
+.despertar .ficha span{display:block;margin-top:6px;font:500 17px/1.3 'Exo 2','Segoe UI',sans-serif;color:var(--dim)}
+.despertar .ficha em{display:inline-flex;align-items:center;gap:8px;margin-top:14px;font:600 16px/1 'Exo 2','Segoe UI',sans-serif;color:var(--accent);opacity:0;transform:scale(.8)}
+.despertar .ficha q{quotes:none}.despertar .ficha svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2}
+.despertar:is([data-fase=trava],[data-fase=conecta],[data-fase=treme]) .ficha{opacity:1;transform:translate(-50%,0);transition:opacity .4s,transform .6s cubic-bezier(.2,1.2,.4,1)}
+.despertar:is([data-fase=conecta],[data-fase=treme]) .ficha em{opacity:1;transform:none;transition:opacity .25s,transform .5s cubic-bezier(.2,1.9,.4,1)}
+.despertar[data-fase=quebra] .ficha{opacity:0;transform:translate(-50%,18px);filter:blur(5px);transition:.35s}
+/* o clarao da palavra */
+.despertar .risco{position:absolute;left:0;right:0;top:calc(50% - 1.9vh);height:2px;background:linear-gradient(90deg,transparent 4%,var(--accent) 30%,var(--text) 50%,var(--accent) 70%,transparent 96%);box-shadow:0 0 34px 5px color-mix(in srgb,var(--accent) 70%,transparent);opacity:0;transform:scaleX(.05)}
+.despertar[data-fase=palavra] .risco{animation:despertar-risco 1.25s cubic-bezier(.1,.8,.2,1)}
+@keyframes despertar-risco{0%{opacity:0;transform:scaleX(.05) scaleY(6)}8%{opacity:1}100%{opacity:0;transform:scaleX(1.15) scaleY(.3)}}
+.despertar .pular{position:absolute;right:26px;bottom:20px;margin:0;font:500 15px/1 'Exo 2','Segoe UI',sans-serif;color:var(--dim);opacity:0;transition:opacity .6s}
+.despertar:is([data-fase=conecta],[data-fase=treme],[data-fase=quebra],[data-fase=olho],[data-fase=palavra]) .pular{opacity:.75}

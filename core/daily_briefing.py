@@ -63,10 +63,6 @@ def suppress_automatic_today():
         atomic_write(STATE_FILE,json.dumps(data).encode('utf-8'))
 
 
-def contacted_today():
-    return _state().get('contact_date')==date.today().isoformat()
-
-
 def record_contact(automatic=False):
     with LOCK:
         data = _state(); data['last_contact'] = datetime.now().isoformat()

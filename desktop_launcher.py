@@ -1,7 +1,7 @@
 """EXE inicial: abre, instala, atualiza e repara o Jarvis.
 
-Nao exige administrador nem Python instalado. Com uma instalacao valida, abre
-sem consultar a rede. Toda decisao fica em core/entry_controller.py e o visual
+Não exige Python instalado. Com uma instalação válida, abre sem consultar a rede.
+Toda decisão fica em core/entry_controller.py e o visual
 em core/entry_surface.py; aqui ficam os processos e a janela.
 """
 import argparse
@@ -59,8 +59,9 @@ def install_launcher(root,shortcut_folder=None):
             os.replace(temporary,destination)
         finally:temporary.unlink(missing_ok=True)
     marker=root/'shortcuts.json'
-    if shortcut_folder is None and marker.exists():return
     from core import shell_link
+    if shortcut_folder is None and marker.exists():
+        return
     from core.app_identity import APP_ID
     icon=root/'dief-jarvis.ico'
     source=Path(__file__).resolve().parent/'config/dief-jarvis.ico'
@@ -123,6 +124,7 @@ def local_download(item,target,progress,stop):
                 progress(f'Copiando {written*100//item["size"]}%')
         if written!=item['size'] or digest.hexdigest()!=item['sha256']:
             raise ValueError('Integridade da copia local não confirmada.')
+        progress('Conferindo e abrindo os arquivos')
     except Exception:
         Path(target).unlink(missing_ok=True)
         raise
@@ -178,9 +180,11 @@ class Entry:
         self.window=window=tk.Tk();window.withdraw();window.title('DIEF JARVIS');brand_tk_window(window)
         window.configure(bg='#020603');window.overrideredirect(True)
         from core.startup import visual_motion_reduced
-        self.surface=surface=EntrySurface(window,reduced=visual_motion_reduced(self.root),version=VERSION,theme=saved_theme(self.root))
-        x=max(0,(window.winfo_screenwidth()-surface.width)//2);y=max(0,(window.winfo_screenheight()-surface.height)//2)
-        window.geometry(f'{surface.width}x{surface.height}+{x}+{y}')
+        # Transparente desde o nascimento: a entrada clareia e, no fim, se dissolve sem trocar de janela.
+        try:window.attributes('-alpha',0.)
+        except tk.TclError:pass
+        self.surface=surface=EntrySurface(window,reduced=visual_motion_reduced(self.root),version=VERSION,theme=saved_theme(self.root),cheia=True)
+        window.geometry(f'{surface.width}x{surface.height}+0+0')
         surface.on_close=self.close;window.bind('<Escape>',lambda _:self.close());window.protocol('WM_DELETE_WINDOW',self.close)
         surface.set_versions(channel=CHANNEL)
         window.deiconify();window.lift()
@@ -188,7 +192,19 @@ class Entry:
             window.update_idletasks()
             show_in_taskbar(window)
         except Exception:pass
-        window.focus_force()
+        window.focus_force();self._clarear(time.monotonic())
+
+    def _clarear(self,start):
+        if self.closed or not self.window or self.surface._saindo:return
+        part=1. if self.surface.motion_reduced else min(1.,(time.monotonic()-start-.05)/.38)
+        try:self.window.attributes('-alpha',max(0.,part))
+        except Exception:return
+        if part<1:self.window.after(15,lambda:self._clarear(start))
+
+    def _por_cima(self,on):
+        """Enquanto o Jarvis monta a cena, ele monta por baixo: nada aparece pela metade."""
+        try:self.window.attributes('-topmost',bool(on))
+        except Exception:pass
 
     def close(self):
         """Fechar durante o preparo cancela o trabalho; depois de aberto, so a janela."""
@@ -217,6 +233,8 @@ class Entry:
         if self.closed or not self.window:return
         # Primeiro desenha: a tela responde mesmo com muitos eventos na fila.
         self.surface.animate(time.monotonic()-self.started)
+        # O ultimo quadro do dissolver fecha a janela: nao ha mais o que fazer depois dele.
+        if self.closed or not self.window:return
         for _ in range(60):
             try:event=self.events.get_nowait()
             except queue.Empty:break
@@ -297,7 +315,7 @@ class Entry:
         self.surface.set_hint(title+'. '+text,'warning')
 
     def begin(self,title,caption='Trabalhando'):
-        self.surface.set_actions([]);self.surface.set_title(title);self.surface.set_caption(caption);self.surface.set_hint('')
+        self.surface.set_actions([]);self.surface.set_title(title);self.surface.set_caption(caption);self.surface.set_hint('');self.surface.mostrar_cartao(True)
 
     def install(self):
         self.begin('Instalando o Jarvis');self.surface.set_hint('Primeiro chega o essencial para abrir. As outras ferramentas terminam de chegar com o Jarvis já aberto.')
@@ -341,7 +359,7 @@ class Entry:
         self.work(body,'access')
 
     def open(self):
-        self.begin('Abrindo o Jarvis','Iniciando')
+        self.begin('Verificando o Jarvis','Conferindo os arquivos e os componentes');self.surface.mostrar_cartao(False)
         self.surface.set_step('version','ok');self.work(lambda:self._prepare(False),'components')
 
     def _prepare(self,force):
@@ -365,8 +383,14 @@ class Entry:
             if s.states[key]!='warning':s.set_step(key,'ok')
         s.set_versions(current=self.controller.installation.state()['current'])
         if self.args.prepare_only:self.result=0;return self.close()
-        s.set_step('open','working');s.set_title('Abrindo o Jarvis');s.set_caption('Iniciando')
-        s.set_stage('Abrindo o painel','Carregando a interface e o núcleo holográfico.');s.set_progress(None)
+        self._abrir(python,application)
+
+    def _abrir(self,python,application):
+        s=self.surface;s.set_actions([])   # as escolhas da pergunta anterior saem junto com ela
+        s.set_step('open','working');s.set_title('Acordando o Jarvis');s.mostrar_cartao(False)
+        s.set_stage('Tudo certo','');s.set_progress(None)
+        self._wake_lines=('Acendendo o núcleo holográfico…','Alinhando os anéis de luz…','Carregando sua memória e preferências…','Abrindo o espaço do Jarvis…')
+        self._wake_i=0;s.set_caption(self._wake_lines[0]);s.acordar()
         self.launch(python,application)
 
     def launch(self,python,application):
@@ -390,7 +414,10 @@ class Entry:
             self.process=spawn([str(python),str(application/'main.py')],cwd=application,env=env,stdin=subprocess.DEVNULL,stdout=stream,stderr=stream,
                 creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         record_running(self.root,self.process.pid)
-        self.launch_time=time.monotonic();self.watch()
+        # O Jarvis vai receber a frente da tela: so quem esta nela pode passar a vez.
+        try:ctypes.windll.user32.AllowSetForegroundWindow(-1)
+        except (AttributeError,OSError):pass
+        self._por_cima(True);self.launch_time=time.monotonic();self.watch()
 
     def watch(self):
         if self.closed or not self.window:return
@@ -401,12 +428,17 @@ class Entry:
             self.controller.mark_healthy(self.application);self.opened=True
             atomic_json(self.root/'logs/last-start.json',{'version':self.application.name,'launcher':VERSION,
                 'total_seconds':round(time.monotonic()-self.started,2),'application_seconds':round(elapsed,2),'time':time.time()})
-            self.surface.set_step('open','ok');self.surface.set_stage('Jarvis aberto','','ok');self.surface.set_progress(1)
-            return self.window.after(450,self.finish_entry)
+            self.surface.set_step('open','ok');self.surface.set_stage('Jarvis aberto','','ok');self.surface.set_title('');self.surface.set_caption('')
+            return self.surface.dissolver(self.finish_entry)
         if self.process.poll() is not None or elapsed>150:
             code=self.process.poll();close_tree(self.process)
             return self.not_opened('fechou durante a abertura' if code is not None else 'não respondeu em 150 segundos',code)
-        if elapsed>25:self.surface.set_stage('Abrindo o painel','Está demorando mais que o normal. Na primeira vez, o antivírus pode examinar os componentes.')
+        if elapsed>25:
+            self._por_cima(False);self.surface.set_stage('Abrindo o painel','Está demorando mais que o normal. Na primeira vez, o antivírus pode examinar os componentes.')
+            self.surface.set_caption('Está demorando mais que o normal. Na primeira vez, o antivírus pode examinar os componentes.')
+        elif getattr(self,'_wake_lines',None):
+            want=min(len(self._wake_lines)-1,int(elapsed/2.2))
+            if want!=self._wake_i:self._wake_i=want;self.surface.set_caption(self._wake_lines[want])
         self.window.after(120,self.watch)
 
     def finish_entry(self):
@@ -414,7 +446,7 @@ class Entry:
         self.closed=True;self.result=0
 
     def not_opened(self,reason,code=None):
-        outcome=self.controller.failed_to_open();s=self.surface;s.clear_progress()
+        outcome=self.controller.failed_to_open();s=self.surface;s.clear_progress();self._por_cima(False)
         current=self.controller.installation.state().get('current')
         s.set_step('open','error');s.set_title('O Jarvis não abriu');s.set_caption('Abertura interrompida')
         detail='O aplicativo '+reason+'.'+(' '+last_fault(self.root) if last_fault(self.root) else '')

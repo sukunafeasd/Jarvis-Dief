@@ -154,8 +154,8 @@ def _mandar(item,text):
 def verificar(where='',limit=12):
     """Consulta as fontes ao mesmo tempo. O que nao esta ligado e dito, nunca escondido."""
     chosen=[where] if where else ['zap','email','painel',*redes.ligadas()];found={};missing={};errors={}
-    # As redes usam um navegador so, uma de cada vez; o resto corre ao lado delas.
-    pool=ThreadPoolExecutor(4);line=ThreadPoolExecutor(1);until=time.monotonic()+(100 if where else 45)
+    # Cada rede tem a propria pagina: tres de uma vez, e o resto corre ao lado delas.
+    pool=ThreadPoolExecutor(4);line=ThreadPoolExecutor(3);until=time.monotonic()+(100 if where else 45)
     jobs={key:(line if key in redes.REDES else pool).submit(NOVAS[key],limit) for key in chosen}
     for key,job in jobs.items():
         try:found[key]=job.result(timeout=max(.1,until-time.monotonic()))

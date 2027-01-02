@@ -3,7 +3,7 @@ import ctypes
 import os
 from pathlib import Path
 
-APP_ID='DIEF.JARVIS.Stable'
+APP_ID='DIEF.JARVIS.Desktop'
 NAME='DIEF JARVIS'
 
 

@@ -55,6 +55,14 @@ def check_environment_state(requirements, stamp):
         return False
 
 
+def _dispensavel():
+    """O que a limpeza tira de proposito. Este arquivo roda isolado, entao busca o vizinho pelo caminho."""
+    import importlib.util
+    try:
+        spec=importlib.util.spec_from_file_location('enxugar',Path(__file__).with_name('enxugar.py'));module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module.dispensavel
+    except (OSError,ImportError,AttributeError):return lambda _:False
+
+
 def broken_distributions(cache_path=None):
     root=Path(sys.prefix).resolve();broken=[]
     cache_path=Path(cache_path) if cache_path else root/'dependency-integrity.json'
@@ -65,7 +73,7 @@ def broken_distributions(cache_path=None):
         if saved.get('schema')==1 and saved.get('root')==str(root) and 0<=age<86400 and isinstance(saved.get('files'),dict):
             previous=saved['files'];verified_at=saved['verified_at']
     except (OSError,ValueError,TypeError,KeyError):pass
-    current={};parents={}
+    current={};parents={};spare=_dispensavel()
     for distribution in importlib.metadata.distributions():
         for entry in distribution.files or []:
             if entry.hash is None:continue
@@ -83,7 +91,7 @@ def broken_distributions(cache_path=None):
                     if not path.is_relative_to(root):continue
                     info=path.stat()
             except FileNotFoundError:
-                if not path.is_relative_to(root):continue
+                if not path.is_relative_to(root) or spare(entry.as_posix() if hasattr(entry,'as_posix') else str(entry)):continue
                 broken.append(distribution.metadata['Name']);break
             if not path.is_relative_to(root):continue
             if not stat.S_ISREG(info.st_mode):broken.append(distribution.metadata['Name']);break

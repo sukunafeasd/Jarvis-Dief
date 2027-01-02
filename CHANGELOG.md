@@ -1,10 +1,118 @@
 # Historico
 
-## 1.0.0 — novo canal estável
+## 2.13.0 - Sessao com fim e recomeco, Astral com forma propria e so voz na Forja
 
-- Nova base do Jarvis com as melhorias da revisão 2.10.0, presença no Painel e chat remoto opcional.
-- O primeiro instalador do novo canal usa um perfil separado e consulta as próximas versões assinadas no GitHub.
-- As instalações anteriores mantêm seus próprios arquivos. Instale a 1.0.0 uma vez para entrar no novo canal.
+### Entrada e sessao
+- Encerrar a sessao recolhe o holograma antes do login. Ao entrar de novo ele nasce da foto e volta ao
+  nucleo: antes ficava preso na forma da foto.
+- Foto em particulas com mais detalhe na abertura.
+- "Acordando o Jarvis": o nucleo acende com um clarao e as legendas mudam durante a espera.
+- Perguntas com texto longo nao cobrem mais o titulo nem os botoes.
+- Pacote de teste sem todos os arquivos: a tela diz para extrair o ZIP inteiro.
+
+### Forja e exploracao
+- Pedido feito dentro da Forja vai para a Forja. "Tenta de novo" retoma um trabalho interrompido.
+- Sem botoes de sair nem barra de planetas: por voz.
+
+### Astral
+- Forma propria, com aneis inclinados e pontos em orbita, e entrada e saida com pulso.
+- A barra de cima so aparece se a pessoa pedir ("traz a barra do chat") ou com o clique direito.
+
+### Tela
+- Video: "Sem piscar" passa a ser o padrao (composicao direta desligada).
+- Fixados guardam o tamanho e a posicao em que foram deixados.
+
+## 2.12.0 - Entrada sem corte, Forja que explode, planetas de verdade e um Jarvis que resolve
+
+### Tela
+- A elipse tracejada verde e preta que cortava o holograma e os fixados era uma conta invalida (potencia
+  de numero negativo) que algumas placas pintam de preto. Todas as pecas 3D agora passam por uma guarda.
+- Piscadas pretas: a janela usa a apresentacao estavel do Windows (sem troca direta de tela), nenhuma
+  janela com 3D muda mais de transparencia, as Configuracoes trocam por dentro e a leitura da tela deixou
+  de ligar e desligar a protecao de captura. Aparencia > Video tem outros modos e o botao "Procurar
+  piscadas por 45 segundos", que mede e diz em qual parte aconteceu.
+
+### Entrada
+- Tela cheia desde o primeiro quadro. O inicializador se dissolve na cena: nao fica mais uma janela por cima.
+- Quatro segundos de verificacao com a cena no ar (versao nova, voz, memoria e conexoes) antes da abertura.
+- Arrastar arquivos para o Jarvis segue disponível. Os programas abertos por ele usam as permissões da pessoa.
+- Abertura refeita: o retrato da conta se parte em hexagonos 3D que viram o holograma; um tunel de luz traz
+  a palavra em blocos que travam no lugar; tudo implode e o dia nasce. As pecas sao preparadas antes.
+
+### Resolver sozinho
+- Quando algo falha, ele procura o motivo antes de responder: programa fechado, internet caida, pagina ou
+  navegador que travou, arquivo que mudou de lugar ou esta aberto em outro programa, botao mais abaixo na
+  tela, janela so na barra de tarefas. Arruma por tras e tenta de novo, ate dois caminhos.
+- Spotify fechado: abre escondido, espera ficar pronto e toca. Som no mudo ou no zero: devolve o som.
+- Nunca repete envio, compra, exclusao nem nada que possa ter acontecido pela metade. Se nao der, conta o
+  motivo verdadeiro e o proximo passo.
+
+### Forja
+- O holograma sobrecarrega, racha, explode e a cena vira espaco. O pedido e por voz.
+- A criacao se constroi na frente da pessoa: planta em luz, estrutura, blocos em brasa, lasers e faiscas. Um
+  painel pequeno mostra a etapa, o tempo e os arquivos escritos de verdade.
+- Pronta, a obra se abre e mostra o resultado. Pedir um ajuste traz os blocos de volta. Ao sair, tudo
+  corre para o centro e o holograma se refaz. Trilha propria.
+
+### Exploracao
+- Sistema Solar inteiro com dez astros, cada um com superficie, relevo, atmosfera, luas, aneis e efeito
+  proprio. Clique, arraste, roda do mouse, setas e voz. Ficha, curiosidades e "Jarvis, conte mais".
+- Esc volta ao sistema; outro Esc, o botao Sair ou "sair da exploracao" voltam a base.
+
+### Nada esquecido na tela
+- Cada item tem dono e prazo. O que a pessoa pediu para mostrar fica; o que ele pos para ilustrar sai com o
+  assunto, com a interrupcao ou com o tempo.
+- "Tirei" so depois de a propria cena confirmar. "Tira esse icone" vale para qualquer coisa na tela.
+
+## 2.11.0 - Abertura nova, mira certeira, Spotify que toca e IAs gratuitas somadas
+
+### Abertura
+- Do login ate a tela normal ha trilha propria, composta e sintetizada pelo proprio projeto
+  (tools/gerar_trilha.py). Obedece ao volume e ao mudo dos sons do painel e ao Nao perturbe.
+- "Conta detectada": o perfil do site chega num medalhao 3D, se parte em moleculas, e delas nasce o
+  Jarvis. Ele abre o olho, olha em volta, chega perto, se desfaz e escreve o proprio nome.
+- Um clique ou uma tecla pula. Configuracoes > Ajuste fino > Abertura: inteira, so na primeira do
+  dia, ou curta. O microfone e a saudacao esperam a abertura terminar.
+
+### Ver, marcar e clicar
+- Ele pensa no que deve acontecer: "toca essa musica" aperta o play da linha dela, e nao o nome;
+  "apaga esse arquivo" vai na lixeira da linha; "fecha a aba X", no x dela.
+- A linha vem do texto lido na tela, com medida exata, e o modelo so escolhe o botao. Nas telas de
+  ensaio foi de 5 para 10 acertos em 10, em cerca de um segundo.
+- Botao que so aparece com o mouse em cima e encontrado. Depois do clique ele confere; se nada
+  mudou, tenta o segundo jeito, menos em acoes sem volta (apagar, enviar, comprar).
+- Foto, leitura dos botoes e descricao da tela saem ao mesmo tempo.
+
+### Spotify
+- A busca nunca achava nada: a pagina do Spotify mudou o formato dos enderecos. Refeita.
+- "Toca X" escolhe a musica certa (foge de cover, karaoke e ao vivo nao pedidos), abre o aplicativo
+  minimizado e comeca a tocar sem janela na frente. Sem aplicativo, toca escondido no Jarvis.
+- So diz que esta tocando quando esta tocando. Pausa, proxima e anterior vao direto a ele.
+
+### Inteligencias
+- O "muitos pedidos, espere" era conta sem credito, dito errado. Agora o motivo e o verdadeiro.
+- Gratis, todas somadas: Groq, OpenRouter, NVIDIA, Mistral, Z.ai, SambaNova, Cohere, Hugging Face e
+  Cloudflare, alem do Gemini. Quando uma fica sem cota, a proxima assume no mesmo pedido.
+- Cerebras, OpenAI, Claude, DeepSeek e Grok continuam, marcadas como pagas, e ha um cartao para
+  qualquer outra IA compativel.
+
+### Mensagens
+- Se a pagina cai no meio de uma leitura, ele reabre e termina sozinho.
+- Envio com resposta perdida: ele volta a conversa e olha se a mensagem esta la. Se esta, confirma;
+  se nao, manda uma vez. Nunca em dobro, mesmo com o relogio do computador errado.
+- Cada rede social tem a propria pagina: ler uma nao atrapalha a outra, e tres correm juntas.
+
+### Fluidez
+- Trocar de tema enquanto as Configuracoes eram preparadas podia quebrar o aplicativo. Corrigido.
+- Entre "Acordando o Jarvis" e o login a tela ficava preta por ate um segundo: o primeiro quadro
+  carregava dezenas de formatos de imagem. Agora ele ja chega pronto, e a janela so aparece pintada.
+- Os preparos pesados esperam um respiro, em vez de engasgar o holograma logo depois da abertura.
+- As chapas de vidro sao desenhadas em outra linha; a entrada no Astral nao prende mais a tela.
+
+### Mais leve
+- Cerca de 300 MB a menos em disco: partes das bibliotecas que o Jarvis nunca le. Quem atualiza
+  ganha o espaco na primeira abertura.
+- Codigo sem uso retirado; ferramentas de desenvolvimento nao viajam mais com o aplicativo.
 
 ## 2.10.0 - Noticias simbionte, WhatsApp por dentro e Astral que enxerga
 

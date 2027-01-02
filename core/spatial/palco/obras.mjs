@@ -70,9 +70,21 @@ export class Bodies{
     const g=new THREE.Group();const rings=[.62,.78,.98].map((R,i)=>{const m=new THREE.Mesh(plain(new THREE.TorusGeometry(R,.010+.006*i,6,120,TAU*(.72+.08*i))),this.material(2));m.rotation.x=Math.PI/2;g.add(m);return m;});
     return {root:g,step:(t,e,dt)=>rings.forEach((m,i)=>{m.rotation.z+=dt*(.35+.2*i)*(i%2?-1:1)*(1+e*2);})};
   }
-  show(name){this.current=name;if(this[name]&&!this.items[name]&&['escudo','forja','cerebro','galaxia'].includes(name)){const item=this[name]();item.build=0;this.items[name]=item;this.root.add(item.root);}}
+  // Astral: um orbital giroscopico de outro mundo. Aneis em eixos inclinados, nos em orbita e um halo.
+  astral(){
+    const g=new THREE.Group(),r=seeded(41),AX=new THREE.Vector3(1,0,0),AZ=new THREE.Vector3(0,0,1),v=new THREE.Vector3(),tmp=new THREE.Matrix4();
+    const rings=[[.66,.0,.0],[.9,1.1,.35],[1.14,2.0,-.6],[.5,1.57,1.1]].map(([R,ax,az],i)=>{const m=new THREE.Mesh(plain(new THREE.TorusGeometry(R,.012+.004*i,8,150)),this.material(2));m.rotation.set(ax,0,az);g.add(m);return [m,i];});
+    const n=30,nodes=new THREE.InstancedMesh(new THREE.SphereGeometry(.032,10,8),this.material(1),n);g.add(nodes);
+    const orb=[];for(let i=0;i<n;i++)orb.push({R:.5+r()*.72,a:r()*TAU,s:.3+r()*.85,tx:r()*Math.PI,tz:r()*Math.PI});
+    return {root:g,step:(t,e,dt)=>{
+      rings.forEach(([m,i])=>{m.rotation.z+=dt*(.3+.18*i)*(i%2?-1:1)*(1+e*1.6);m.rotation.x+=dt*.06*(i%2?1:-1);});
+      for(let i=0;i<n;i++){const o=orb[i];o.a+=dt*o.s*(1+e);v.set(Math.cos(o.a)*o.R,Math.sin(o.a)*o.R,0).applyAxisAngle(AX,o.tx).applyAxisAngle(AZ,o.tz);const k=(.5+.8*e)*(1+.3*Math.sin(t*2+i));tmp.makeScale(k,k,k).setPosition(v);nodes.setMatrixAt(i,tmp);}
+      nodes.instanceMatrix.needsUpdate=true;
+    }};
+  }
+  show(name){this.current=name;if(this[name]&&!this.items[name]&&['escudo','forja','cerebro','galaxia','astral'].includes(name)){const item=this[name]();item.build=0;this.items[name]=item;this.root.add(item.root);}}
   // Prepara fora da hora do uso, para a transformacao nao engasgar.
-  warm(renderer,scene,camera){for(const n of ['escudo','forja','cerebro','galaxia']){const now=this.current;this.show(n);this.current=now;}renderer.compile(scene,camera);}
+  warm(renderer,scene,camera){for(const n of ['escudo','forja','cerebro','galaxia','astral']){const now=this.current;this.show(n);this.current=now;}renderer.compile(scene,camera);}
   step(dt,time,energy,reduced){for(const [name,item] of Object.entries(this.items)){const on=this.current===name;item.build=reduced?(on?1:0):clamp(item.build+dt/(on?2.1:-1.1));const k=item.build;item.root.visible=k>.002;if(!item.root.visible)continue;item.root.traverse(n=>{if(n.material?.uniforms?.uBuild)n.material.uniforms.uBuild.value=k;});item.step(time,energy,reduced?0:dt);}}
   dispose(){this.root.traverse(n=>{n.geometry?.dispose();n.material?.dispose();if(n.isInstancedMesh)n.dispose();});}
 }

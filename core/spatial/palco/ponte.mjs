@@ -2,19 +2,19 @@
 // acrescenta tema, conta, entrada, ferramentas e fala.
 import {palco,setTheme} from './main.mjs';
 import {Plates} from './placas.mjs';
-import {Planets} from './planetas.mjs';
+import {Explora} from './explora.mjs';
+import {Forja} from './forja.mjs';
 import {NeuralLifecycle} from '../neural/lifecycle.mjs';
 import {focusForNarration} from '../neural/evidence-motion.mjs';
-import {PLANET_FACTS} from '../planet-facts.mjs';
 import {clamp} from './ruido.mjs';
 import {mostrar,focar,limpar} from './cartoes.mjs';
 const FASE={booting:'thinking',awaiting_response:'listening',offline:'idle'};
 const host=document.getElementById('palco');let wake=()=>{};
 const app={mode:'base',environment:{},news:null,ultron:{state:{phase:'idle'}},forge:'normal'};
-const plates=new Plates(palco,host),shelf=new Plates(palco,host),planets=new Planets(palco),neural=new NeuralLifecycle();let neuralFocus=-1,cue=0,base='';
-Object.assign(palco,{plates,shelf,planets,app,card:mostrar,cardFocus:focar});
-const pose=()=>app.forge!=='normal'?'forja':neural.active&&neural.target===1?'cerebro':app.ultron.state?.phase&&app.ultron.state.phase!=='idle'?'escudo':app.astral?'galaxia':'nucleo';
-function settle(options){const next=pose();if(palco.holo&&!palco.entry?.playing&&next!==palco.holo.form){palco.holo.become(next,options);if(next!=='nucleo'||base)palco.pulse(2);base=next;}}
+const plates=new Plates(palco,host),shelf=new Plates(palco,host),explora=new Explora(palco,host),forja=new Forja(palco,host),neural=new NeuralLifecycle();let neuralFocus=-1,cue=0,base='';
+Object.assign(palco,{plates,shelf,explora,forja,app,guardados:limpar,card:mostrar,cardFocus:focar});
+const pose=()=>neural.active&&neural.target===1?'cerebro':app.ultron.state?.phase&&app.ultron.state.phase!=='idle'?'escudo':app.astral?'astral':'nucleo';
+function settle(options){const next=pose();if(palco.holo&&!palco.entry?.playing&&app.forge==='normal'&&next!==palco.holo.form){palco.holo.become(next,options);if(next!=='nucleo'||base)palco.pulse(2);base=next;}}
 
 addEventListener('jarvis',e=>{if(e.detail.acao==='desperto')settle({seconds:1.4});});
 window.updateCore=value=>{
@@ -30,19 +30,20 @@ palco.place=onde=>{app.lugar=onde;if(palco.quadro){palco.quadro.preso=onde&&onde
 palco.ocupado=()=>Boolean(app.cartao||palco.dia?.ativo||app.workshop||app.news||app.forge!=='normal'||neural.active||app.ultron.state?.phase&&app.ultron.state.phase!=='idle'||palco.entry?.open||palco.entry?.side||palco.entry?.playing||mode==='exploration');
 let ocupadoAntes=false;palco.hooks.push(()=>{const o=palco.ocupado();if(o!==ocupadoAntes){ocupadoAntes=o;posicionar();}});
 function posicionar(){
-  const {rig}=palco,e=app.environment;if(app.workshop){aim();return;}if(palco.entry?.open||palco.entry?.side||palco.entry?.playing)return;const half=Math.tan(rig.fov*Math.PI/360)*rig.z,a=innerWidth/innerHeight,anchor=e.anchor||{x:.5,y:.5},plan=mode==='exploration'&&planet;rig.worldTarget=app.cartao?.6:palco.quadro?.vazio===false&&!palco.ocupado()?.46:1;
+  const {rig}=palco,e=app.environment;if(app.workshop||app.forge!=='normal')return;if(palco.entry?.open||palco.entry?.side||palco.entry?.playing)return;const half=Math.tan(rig.fov*Math.PI/360)*rig.z,a=innerWidth/innerHeight,anchor=e.anchor||{x:.5,y:.5};rig.worldTarget=app.cartao?.6:palco.quadro?.vazio===false&&!palco.ocupado()?.46:1;
+  // Na exploracao ele vira o guia: pequeno, no canto, ainda falando e olhando.
+  if(mode==='exploration'){rig.worldTarget=0;rig.targetX=-half*a*.87;rig.targetY=-half*.73;rig.targetScale=.235;return;}
   // Abertura do dia: ele no centro enquanto junta tudo, e de lado para mostrar cada assunto.
   if(palco.dia?.ativo){const largo=a>1.15,lado=palco.dia.etapa!=='fontes'&&palco.dia.etapa!=='absorve'&&palco.dia.etapa!=='fim';rig.worldTarget=.62;rig.targetX=lado&&largo?-half*a*.40:0;rig.targetY=lado?largo?.04:half*.36:.10;rig.targetScale=lado?largo?.78:.56:.70;return;}
   const livre=!palco.ocupado(),q=livre?palco.quadro?.lugar:null,p=livre?app.lugar:null,x=p?.x??q?.x??anchor.x,y=p?.y??q?.y??anchor.y;
-  rig.targetX=plan?-2.5*Math.min(1,a/1.7):(x-.5)*2*half*a;rig.targetY=(.5-y)*2*half*(p?.y!==undefined||q?1:.8);if(app.cartao){rig.targetX=-1.95*Math.min(1,a/1.6);rig.targetY=0;}
-  const base=q?q.s:clamp((e.span||1)*1.02,.42,1);rig.targetScale=app.cartao?.84:plan?.42:mode==='exploration'?.55:p?.s?clamp(p.s*(q?Math.min(1,q.s/.8):1),.16,1.7):base;
+  rig.targetX=(x-.5)*2*half*a;rig.targetY=(.5-y)*2*half*(p?.y!==undefined||q?1:.8);if(app.cartao){rig.targetX=-1.95*Math.min(1,a/1.6);rig.targetY=0;}
+  const base=q?q.s:clamp((e.span||1)*1.02,.42,1);rig.targetScale=app.cartao?.84:p?.s?clamp(p.s*(q?Math.min(1,q.s/.8):1),.16,1.7):base;
 }
 let mode='',planet='',envCue=0;
 window.updateEnvironment=value=>{
   if(!value)return;const e=app.environment={...app.environment,...value},{rig}=palco;if('resting'in value)palco.state.resting=value.resting;if('motion'in value)palco.state.motion=value.motion;
   if(value.cue&&value.cue.serial>envCue){envCue=value.cue.serial;const k=value.cue.kind;if(k==='resolved')palco.pulse(2);else if(k==='warning'&&palco.holo)palco.holo.glitch=1;}
-  if((e.mode||'')!==mode||(e.planet||'')!==planet){mode=e.mode||'';planet=e.planet||'';planets.show(mode==='exploration'?planet||true:null);const f=PLANET_FACTS[planet];
-    if(mode==='exploration'&&f)plates.set('planeta',[{title:f.name,detail:f.type},{title:f.diameter.split(' · ')[0],detail:'Diâmetro',value:true},{title:f.fact,meta:'Atmosfera: '+f.atmosphere}],{layout:'direita'});else plates.clear('planeta');}
+  if((e.mode||'')!==mode||(e.planet||'')!==planet){mode=e.mode||'';planet=e.planet||'';if(mode==='exploration'){plates.clear();palco.icons?.clear();}explora.show(mode==='exploration'?planet||true:null);}
   posicionar();
 };
 // Noticias: a manchete em foco vem para a frente, as outras orbitam.
@@ -77,25 +78,19 @@ function shield(){
 window.updateUltron=value=>{if(!value?.state)return;const was=app.ultron.state?.phase||'idle';app.ultron=value;window.ultronActive=value.state.phase!=='idle';if(value.result){vistos.length=0;narrado=value.state;}if(was!==value.state.phase)settle({seconds:1.6});shield();};
 window.advanceUltron=beat=>{if(beat?.cancelled){vistos.length=0;shield();return;}for(const text of beat?.cues||[]){for(const [k,,p] of CAMPOS)if(p.test(text)&&!vistos.includes(k))vistos.push(k);if(/defender|prote[cç][aã]o|seguran[cç]a|amea[cç]a/i.test(text))for(const k of ['defender','threats'])if(!vistos.includes(k))vistos.push(k);if(/firewall/i.test(text)&&!vistos.includes('firewall'))vistos.push('firewall');}shield();};
 window.ultronDiagnostics=()=>({frames:palco.holo?.clock||0,active:Boolean(window.ultronActive),revealed:[...vistos]});
-// Forja: o nucleo vira bigorna e bloco em brasa, e a camera mergulha nele.
-let trip=0;const veil=document.createElement('div');veil.className='veu';host.append(veil);
+// Forja: o holograma sobrecarrega e explode; a cena toda mora em forja.mjs.
+let trip=0;
 const phase=value=>{app.forge=value;window.forgeTransitionPhase=value;document.body.dataset.forgeTransition=value;};phase('normal');
 window.enterForgeTransition=({reduced=false}={})=>{
-  if(app.forge!=='normal')return;const run=++trip,{rig}=palco;phase('entering_core');plates.clear();palco.icons.clear();limpar();rig.targetX=rig.targetY=0;rig.targetScale=1;
-  if(reduced||palco.state.motion==='reduced'){palco.holo.become('forja',{seconds:.01});veil.style.opacity=1;setTimeout(()=>run===trip&&phase('blackout'),160);return;}
-  settle({seconds:1.5});rig.dollyTarget=1.1;rig.dollySpeed=2.2;const at=(s,f)=>palco.entry.after(s,()=>run===trip&&f());
-  at(1.75,()=>{rig.dollyTarget=-6.9;rig.dollySpeed=2.4;palco.pulse(3);});at(2.55,()=>{veil.style.transition='opacity .5s ease-in';veil.style.opacity=1;});at(3.15,()=>phase('blackout'));
+  if(app.forge!=='normal')return;const run=++trip;reduced=reduced||palco.state.motion==='reduced';phase('entering_core');plates.clear();palco.icons.clear();limpar();
+  forja.entrar(()=>{if(run===trip)phase('blackout');},{reduzido:reduced});
 };
 window.exitForgeTransition=({reduced=false}={})=>{
-  if(app.forge==='normal'||app.forge==='exiting')return;const run=++trip,{rig}=palco;phase('exiting');
-  if(reduced||palco.state.motion==='reduced'){rig.dolly=rig.dollyTarget=0;veil.style.opacity=0;phase('normal');settle({seconds:.01});return;}
-  if(app.workshop){app.workshop=false;rig.worldTarget=1;rig.dollyTarget=0;phase('exiting');palco.holo.become('nucleo',{seconds:1.7});palco.pulse(3);palco.entry.after(1.3,()=>{if(run===trip)phase('normal');});return;}
-  rig.dolly=-5.6;rig.dollyTarget=0;rig.dollySpeed=1.9;palco.holo.become('forja',{seconds:.01,burst:false});palco.frame(performance.now(),true);veil.style.transition='opacity .7s ease-out';veil.style.opacity=0;
-  palco.entry.after(.75,()=>{if(run!==trip)return;palco.holo.become('nucleo',{seconds:1.7});palco.pulse(3);});palco.entry.after(1.9,()=>{if(run===trip)phase('normal');});
+  if(app.forge==='normal'||app.forge==='exiting')return;const run=++trip;reduced=reduced||palco.state.motion==='reduced';phase('exiting');app.workshop=false;
+  forja.sair(()=>{if(run!==trip)return;phase('normal');base='';settle({seconds:.01});posicionar();},{reduzido:reduced});
 };
-// Oficina: durante o trabalho o holograma continua vivo atras do painel.
-palco.workshop=on=>{app.workshop=Boolean(on);const {rig}=palco;if(!on)return;rig.dolly=1.4;rig.dollyTarget=.2;rig.dollySpeed=1.6;rig.worldTarget=.62;settle({seconds:.01});veil.style.transition='opacity 1.1s ease-out';veil.style.opacity=0;aim();};
-function aim(){const {rig}=palco,half=Math.tan(rig.fov*Math.PI/360)*rig.z,a=innerWidth/innerHeight,wide=innerWidth>700;rig.targetX=wide?.27*half*a:0;rig.targetY=wide?0:.6;rig.targetScale=wide?.92:.6;}
+// Oficina: enquanto ela esta aberta, a cena inteira e da forja.
+palco.workshop=on=>{app.workshop=Boolean(on);};
 window.forgeTransitionDiagnostics=()=>({phase:app.forge,active:app.forge!=='normal',role:'palco'});
 // Fala curta na tela, so quando nao ha voz ou quando a pessoa pede legendas.
 const line=document.createElement('div');line.className='legenda';line.setAttribute('role','status');host.append(line);let lineTimer=0;
@@ -104,6 +99,9 @@ palco.caption=(text,{who='jarvis',seconds}={})=>{clearTimeout(lineTimer);if(!tex
 palco.olhar=(x,y)=>{palco.rig.tx=x;palco.rig.ty=-y;};
 palco.voar=(x,y,d=.5)=>{palco.rig.voo={x,y,d,t:0};palco.acordar?.();};
 palco.emblema=n=>{let e=document.querySelector('.emblema');if(!n){if(e){e.dataset.sai='sim';setTimeout(()=>e.remove(),400);}return;}if(!e){e=document.createElement('div');e.className='emblema';document.body.append(e);}e.textContent=n>99?'99+':n;e.animate?.([{scale:1.5},{scale:1}],{duration:420,easing:'cubic-bezier(.2,.9,.2,1)'});};
-palco.astral=on=>{app.astral=Boolean(on);settle({seconds:1.6});};
+palco.astral=on=>{const mudou=app.astral!==Boolean(on);app.astral=Boolean(on);settle({seconds:on?1.9:1.4});if(mudou&&palco.holo){palco.pulse(on?3.4:2.4);palco.rig.flash=on?.3:.18;if(on){palco.holo.assembly=.2;palco.holo.assemblyTarget=1;palco.holo.assemblySpeed=1.6;}}};
+// Efeitos por acao no Astral: um pulso com a cor e a forma do momento, sem travar a cena.
+palco.marcou=(x=0,y=0)=>{if(!palco.holo)return;palco.pulse(2.2);palco.rig.flash=.2;palco.holo.pulse((x-.5)*1.6,-(y-.5)*1.6,.6);};
+palco.tocou=(x=0,y=0)=>{if(!palco.holo)return;palco.pulse(1.8);palco.holo.pulse((x-.5)*1.6,-(y-.5)*1.6,.6);};
 palco.sample=palco.sample||{};palco.wear=id=>setTheme(id);
 window.hologramDiagnostics=window.spaceDiagnostics=()=>({...window.stageDiagnostics(),mode:mode||'assistant',planet:planet||null,visible:palco.state.visible,plates:plates.items.size,icons:palco.icons?.items.size||0,anchor:[palco.rig.targetX,palco.rig.targetY,palco.rig.targetScale]});

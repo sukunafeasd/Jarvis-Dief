@@ -130,6 +130,59 @@ def main():
     def eyes():
         from core import olhos
         olhos.aquecer();return 'pronto'
+    # Novidades da 2.12.0
+    def solver():
+        from core import pc,resolver
+        folder=work/'mudou';folder.mkdir(exist_ok=True);(folder/'boleto-jornada.txt').write_text('12,90',encoding='utf-8');original=pc._search;pc._search=lambda name,*a,**k:{'achados':[str(folder/'boleto-jornada.txt')]}
+        try:out=resolver.resolver('arquivos',{'acao':'ler','caminho':str(work/'boleto-jornada.txt')},pc.arquivos({'acao':'ler','caminho':str(work/'boleto-jornada.txt')}),lambda _,args:pc.arquivos(args))
+        finally:pc._search=original
+        assert out['ok'] and 'estava em' in out['resolvi'],out;return out['resolvi']
+    def holder():
+        from core import resolver
+        with open(work/'preso.txt','w') as file:file.write('x');who=resolver.quem_usa(work/'preso.txt')
+        assert isinstance(who,list);return [who,resolver.travado(),resolver.online()]
+    def windows_down():
+        from core import pc
+        return [pc.minimizadas('bloco de notas'),pc._match_windows('bloco de notas')]
+    def planets():
+        from core import exploracao
+        assert exploracao.destino('me leva pra marte') and len(exploracao.fatos())>=10;return exploracao.frase('earth')
+    def power():
+        from core import elevation,shell_link,sem_admin
+        link=work/'teste.lnk';shell_link.create(str(link),sys.executable,str(work));assert not link.read_bytes()[0x15]&0x20;return [elevation.is_admin(),elevation.conta_comum(),sem_admin.elevado()]
+    def flash():
+        from core import video
+        return [video.modo(),video.summary()]
+    # Novidades da 2.11.0
+    def aim():
+        from PIL import Image,ImageDraw
+        from core import mira,olhos
+        image=Image.new('RGB',(900,300),'#121212');draw=ImageDraw.Draw(image);draw.ellipse((40,120,76,156),outline='#999',width=2);draw.polygon([(52,128),(52,148),(67,138)],fill='white')
+        boxes=mira.pecas(image,(0,90,900,190));assert len(boxes)==1 and abs((boxes[0][0]+boxes[0][2])/2-58)<3;assert mira.intencao('play da Evidências')==('tocar','evidencias')
+        return [boxes,olhos.acionar(0,lambda *_:0),mira.retrato((10,10)) is not None]
+    def spotify():
+        from core import spotify_app
+        assert spotify_app.pedido('algo do Djavan')==('artist','Djavan',False);return [spotify_app.executavel() or 'sem aplicativo aqui',spotify_app.titulo(),spotify_app.comando_app('pausar')]
+    def brains():
+        from core import conexoes
+        from core.servicos import cerebros
+        free=[key for key,item in cerebros.PROVEDORES.items() if item['gratis']];assert len(free)>=9 and all(conexoes.CATALOGO[key].get('gratis') for key in free);return [free,len(cerebros.rotas())]
+    def score():
+        from pathlib import Path
+        import core
+        folder=Path(core.__path__[0])/'spatial/palco/som' if hasattr(core,'__path__') else Path('core/spatial/palco/som');sizes=[(folder/(name+'.opus')).stat().st_size for name in ('espera','abertura','curta','forja_entra','forja_sai','forja_pronta')];assert min(sizes)>50_000;return sizes
+    def slim():
+        import json,sys
+        from pathlib import Path
+        mark=Path(sys.prefix)/'enxuto.json';return json.loads(mark.read_text()) if mark.is_file() else 'ainda não limpou'
+    def google():
+        from googleapiclient.discovery import build_from_document
+        from pathlib import Path
+        import googleapiclient
+        docs=Path(googleapiclient.__file__).parent/'discovery_cache/documents';return [len(list(docs.glob('*.json'))),[bool(build_from_document((docs/(name+'.json')).read_text(encoding='utf-8'),developerKey='x')) for name in ('gmail.v1','calendar.v3','drive.v3')]]
+    def science():
+        import cv2,numpy,onnxruntime,pandas,scipy.signal,sklearn.linear_model,sympy
+        return [cv2.__version__,round(float(scipy.signal.butter(2,.3)[0][0]),3),str(sympy.sqrt(8)),int(pandas.DataFrame({'a':[1,2]}).a.sum()),onnxruntime.__version__]
     # Novidades da 2.10.0
     def strange():
         from core import acervo,fixos
@@ -156,7 +209,19 @@ def main():
     def reflex():
         from core import reflexos
         assert reflexos.entender('encessar sessão')[0]=='encerrar';return 'entendeu'
-    for name,step in (('fixados guardados',pins),('acervo de fixados',strange),('páginas por dentro',inside),('abertura do dia',opening),('áudio de conversa',sound),('captura da tela',grab),('pedido torto',reflex),('fontes dos fixados',sources),('soltar o navegador',leftover),('preparar a leitura da tela',eyes)):check(name,step)
+    # Novidades da 2.13.0
+    def astral_voz():
+        from core import spectro_commands
+        assert spectro_commands.request('traz a barra do chat',active=True)==('controls',{})
+        assert spectro_commands.request('marque o botão enviar',active=True)[0]=='highlight'
+        return 'astral por voz'
+    def forja_voz():
+        from core import forge_commands
+        assert forge_commands.command_for('cria um site de tarefas') is not None
+        assert forge_commands.command_for('tenta de novo') is not None
+        assert forge_commands.command_for('que horas são') is None
+        return 'forja entende o pedido'
+    for name,step in (('astral por voz',astral_voz),('forja por voz',forja_voz),('resolver sozinho',solver),('quem usa o arquivo',holder),('janelas minimizadas',windows_down),('planetas',planets),('administrador',power),('vídeo estável',flash),('fixados guardados',pins),('mira',aim),('Spotify',spotify),('IAs grátis',brains),('trilha',score),('limpeza',slim),('Google sem o catálogo',google),('bibliotecas depois da limpeza',science),('acervo de fixados',strange),('páginas por dentro',inside),('abertura do dia',opening),('áudio de conversa',sound),('captura da tela',grab),('pedido torto',reflex),('fontes dos fixados',sources),('soltar o navegador',leftover),('preparar a leitura da tela',eyes)):check(name,step)
     call('file_controller','ok',action='list',path=str(work));call('file_controller','ok',action='create_file',path=str(work),name='novo.txt',content='olá')
     call('file_controller','ok',action='rename',path=str(work),name='novo.txt',new_name='renomeado.txt');call('file_controller','ok',action='copy',path=str(work),name='renomeado.txt',destination=str(work/'copia.txt'))
     call('file_controller','ok',action='read',path=str(work),name='renomeado.txt');call('file_controller','recusa',action='read',path=str(work),name='nao-existe.txt')

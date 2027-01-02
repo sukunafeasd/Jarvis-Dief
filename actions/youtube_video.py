@@ -69,7 +69,8 @@ def _open_url(url: str) -> None:
         elif is_linux():
             subprocess.Popen(["xdg-open", url])
         else:
-            subprocess.Popen(["cmd", "/c", "start", "", url], shell=False)
+            import os
+            os.startfile(url)
     except Exception as e:
         print(f"[YouTube] ⚠️ open_url failed: {e}")
 
@@ -211,7 +212,8 @@ def _save_summary(content: str, video_url: str) -> str:
 
     try:
         if is_windows():
-            subprocess.Popen(["notepad.exe", str(filepath)])
+            from core.sem_admin import lancar
+            lancar(["notepad.exe", str(filepath)])
         elif is_mac():
             subprocess.Popen(["open", "-t", str(filepath)])
         else:

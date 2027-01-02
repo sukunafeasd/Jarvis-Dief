@@ -181,10 +181,11 @@ class FixosShell:
             if config.get('fixos_medida')!=2:config['fixos_medida']=2;done.append(1)
         try:mutate_config(once)
         except Exception as error:print('[Fixados] medida:',type(error).__name__);return
-        if not done:return
-        for item in self._pin_previews.values():
-            for name in ('width','height'):(item.get('placement') or {}).pop(name,None)
-            item.pop('escala',None)
+        # O tamanho e a posicao que a pessoa escolheu e salvou sao respeitados sempre, mesmo
+        # depois de reabrir o Jarvis. A migracao antiga, que reencolhia pecas guardadas, foi
+        # removida: ela apagava a escolha da pessoa. Pecas nunca redimensionadas ja nascem no
+        # padrao atual em arrange(); nao ha o que corrigir aqui.
+        return bool(done)
 
     def _pin_size(self,said,wanted):
         """'menor', 'maior', 'pequeno', 'grande'... em uma peca ou em todas. Mede antes e depois."""

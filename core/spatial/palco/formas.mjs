@@ -88,6 +88,18 @@ function galaxy(count){
   });
 }
 // Anel de onda para musica e som.
+// Astral: um orbital de outro mundo. Nucleo vivo, bandas de aneis em eixos inclinados e um halo esparso.
+function astral(count){
+  const bands=[[0,0],[1.15,.35],[-.72,1.05],[.42,2.1],[1.5,2.8]];
+  return make(count,(i,t,r)=>{
+    if(t<.18){const d=unit([r()-.5,r()-.5,r()-.5]),R=Math.pow(r(),.6)*.36;return [d[0]*R,d[1]*R,d[2]*R,.72+.28*r()];}
+    if(t<.9){const b=bands[Math.floor(r()*bands.length)],R=.86+Math.floor(r()*3)*.3+(r()-.5)*.05,a=r()*TAU;
+      const x=Math.cos(a)*R,y0=Math.sin(a)*R,z0=(r()-.5)*.045*R;
+      const y=y0*Math.cos(b[0])-z0*Math.sin(b[0]),z=y0*Math.sin(b[0])+z0*Math.cos(b[0]);
+      return [x*Math.cos(b[1])-y*Math.sin(b[1]),x*Math.sin(b[1])+y*Math.cos(b[1]),z,.92-R*.12+.28*r()];}
+    const d=unit([r()-.5,r()-.5,r()-.5]),R=.4+Math.pow(r(),2)*2.3;return [d[0]*R,d[1]*R,d[2]*R,.22];
+  });
+}
 function torus(count){
   return make(count,(i,t,r)=>{const a=r()*TAU,b=r()*TAU,k=t<.7?.4:.4*Math.sqrt(r()),R=1.32;return [(R+Math.cos(b)*k)*Math.cos(a),Math.sin(b)*k,(R+Math.cos(b)*k)*Math.sin(a),t<.7?.5+.5*Math.pow(Math.abs(Math.sin(a*12)),4):.2];});
 }
@@ -119,11 +131,11 @@ function portrait(count,{light,size}){
   });
 }
 const cache=new Map();
-export const FORMS=['nucleo','cerebro','escudo','forja','galaxia','onda','globo'];
+export const FORMS=['nucleo','cerebro','escudo','forja','galaxia','astral','onda','globo'];
 export function form(name,count,options={}){
   if(name==='foto')return options.photo?portrait(count,options.photo):core(count);
   const key=name+count+(options.word||'');if(cache.has(key))return cache.get(key);
-  const build={nucleo:core,cerebro:brain,escudo:shield,forja:forge,galaxia:galaxy,onda:torus,globo:globe}[name];
+  const build={nucleo:core,cerebro:brain,escudo:shield,forja:forge,galaxia:galaxy,astral:astral,onda:torus,globo:globe}[name];
   const value=name==='texto'?text(count,options.word,options.font,options.width):(build||core)(count);
   if(cache.size>10)cache.delete(cache.keys().next().value);cache.set(key,value);return value;
 }

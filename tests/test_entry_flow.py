@@ -264,5 +264,14 @@ class NetworkTests(unittest.TestCase):
         for error,title in cases:
             shown=explain(error);self.assertIn(title,shown[0]);self.assertNotIn('secret',' '.join(shown))
 
+    def test_incomplete_test_package_says_what_to_do(self):
+        from cryptography.exceptions import InvalidSignature
+        from core import release_identity
+        errors=(InvalidSignature(),ValueError('Tamanho do artefato local divergente.'))
+        with patch.object(release_identity,'TEST_CHANNEL',True):
+            for error in errors:title,text=explain(error);self.assertIn('incompleto',title);self.assertIn('ZIP inteiro',text)
+        with patch.object(release_identity,'TEST_CHANNEL',False):
+            for error in errors:self.assertEqual(explain(error)[0],'Pacote rejeitado')
+
 
 if __name__=='__main__':unittest.main()

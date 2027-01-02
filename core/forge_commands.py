@@ -12,7 +12,7 @@ def command_for(text):
                  'como esta o processo','como ta o processo','deu certo','terminou','ja terminou','esta pronto','o que aconteceu','o que falta'):
         return {'action':'status'}
     # Conversation is not a work order, even when it mentions creation verbs.
-    if re.match(r'^(?:nao\b|por que\b|porque\b|como\b|o que\b|voce\b|vc\b|sera que\b|se\b|e se\b|me explique\b|explique\b|me diga\b)',value):
+    if re.match(r'^(?:nao\b|por que\b|porque\b|como\b|o que\b|que horas?\b|que dia\b|quantas?\b|voce\b|vc\b|sera que\b|se\b|e se\b|me explique\b|explique\b|me diga\b)',value):
         if value not in ('nao','nao faca','nao execute'):return None
     request=re.sub(r'^(?:por favor\s+)?(?:(?:pode|poderia|quero que voce|quero que vc|quero|gostaria de)\s+)?','',value)
     if value in ('nao','nao faca','nao execute'):
@@ -52,12 +52,19 @@ def command_for(text):
         path=re.search(r'([A-Za-z]:[\\/].+)',text)
         if path:return {'action':'export','destination':path.group(1).strip(' "')}
         return {'action':'save'}
-    if value in ('continue','continuar','continue o projeto','continue o trabalho'):
+    if value in ('continue','continua','continuar','continue o projeto','continue o trabalho','continua o projeto','segue','segue assim','pode continuar'):
         return {'action':'steer','prompt':'Continue o projeto atual a partir do estado real dos arquivos. Verifique a previa e os testes antes de concluir.'}
     if value in ('sim','confirmo','pode executar','pode fazer'):
         return {'action':'approve','decision':True}
-    if re.match(r'^(?:crie|criar|faca|fazer|monte|montar|construa|construir|desenvolva|desenvolver|gere|gerar|implemente|implementar|programe|programar|desenhe|desenhar|ajuste|ajustar|altere|alterar|mude|mudar|troque|trocar|adicione|adicionar|inclua|incluir|remova|remover|retire|retirar|diminua|diminuir|aumente|aumentar|melhore|melhorar|corrija|corrigir|coloque|colocar|deixe|deixar|use|usar|aplique|aplicar|otimize|otimizar)\b',request):
+    # Tentar de novo depois de um erro nao pode ser um beco sem saida.
+    if re.search(r'\b(?:tenta|tente|tentar)\b.*\b(?:de novo|dnv|outra vez|novamente|mais uma vez)\b',value) or value in (
+            'de novo','dnv','mais uma vez','refaz','refaca','refazer','tenta de novo','tente de novo','faz de novo','faca de novo','recomeca','recomece','recomecar','tenta dnv','continua tentando'):
+        return {'action':'steer','prompt':'Tente concluir de novo o ultimo pedido, a partir do estado real dos arquivos. Verifique a previa e os testes antes de concluir.'}
+    # Qualquer verbo de criar/ajustar, inclusive as formas curtas da fala (cria, faz, bota, poe...).
+    if re.match(r'^(?:cri[ae]\w*|criar|fa[czs]\w*|fazer|faz|monta\w*|montar|constr[oó]i\w*|construir|desenvolv\w+|ger[ae]\w*|gerar|implement\w+|programa\w*|programar|desenh[ae]\w*|desenhar|pint[ae]\w*|pintar|ajust[ae]\w*|ajustar|alter[ae]\w*|alterar|mud[ae]\w*|mudar|troc[ae]\w*|trocar|adicion[ae]\w*|adicionar|inclu[ai]\w*|incluir|remov[ae]\w*|remover|retir[ae]\w*|retirar|tir[ae]\w*|diminu[ai]\w*|diminuir|aument[ae]\w*|aumentar|melhor[ae]\w*|melhorar|corrig\w+|corrija|arrum[ae]\w*|arrumar|consert\w+|conserta\w*|coloc[ae]\w*|colocar|bot[ae]\w*|botar|p[oõ]e\w*|por|deix[ae]\w*|deixar|us[ae]\w*|usar|aplic[ae]\w*|aplicar|otimiz\w+|organiz\w+|centraliz\w+|mand[ae]\w*|mandar|escrev[ae]\w*|escrever|termin[ae]\w*|finaliz\w+|public\w+|recri[ae]\w*|recriar|transform\w+|insere\w*|inserir)\b',request):
         return {'action':'steer','prompt':str(text).strip()[:8000]}
-    if re.match(r'^quero (?:um|uma)\s+(?:(?:novo|nova)\s+)?(?:site|app|aplicativo|jogo|simulador|planeta|cena|imagem|interface|painel|sistema|arquivo|programa|projeto|modelo|documento|video|animacao)\b',value):
+    if re.match(r'^(?:quero|queria|gostaria de)\s+(?:criar|fazer|montar|construir|gerar|desenvolver|programar|desenhar|um novo|uma nova)\b',value):
+        return {'action':'steer','prompt':str(text).strip()[:8000]}
+    if re.match(r'^quero (?:um|uma)\s+(?:(?:novo|nova)\s+)?(?:site|app|aplicativo|jogo|simulador|planeta|cena|imagem|interface|painel|sistema|arquivo|programa|projeto|modelo|documento|video|animacao|landing|pagina|formulario|dashboard|loja|portfolio|blog|calculadora|bot)\b',value):
         return {'action':'steer','prompt':str(text).strip()[:8000]}
     return None

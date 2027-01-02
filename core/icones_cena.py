@@ -148,7 +148,19 @@ class SceneIcons:
     def begin(self,name,args=None):
         spec=tool(name,args)
         if spec is None:return False
-        self.tools[str(name).partition(':')[0]]={**spec,'at':self.clock(),'on':False};return True
+        key=str(name).partition(':')[0];same=self.tools.get(key)
+        # A mesma ferramenta de novo, ou duas ao mesmo tempo: e o mesmo icone, que so sai com a ultima.
+        self.tools[key]={**spec,'at':same['at'],'on':same['on'],'vezes':same['vezes']+1} if same else {**spec,'at':self.clock(),'on':False,'vezes':1};return True
+
+    def cancelar(self):
+        """A pessoa interrompeu: some tudo o que era desta acao e desta fala."""
+        out=[('hide',{'id':'acao-'+key}) for key in self.tools]+[('hide',{'id':'fala'})];self.tools={};self.current=None;self.turn=None;self.sentence='';return out
+
+    def vencidos(self,pendente=90,trabalhando=420):
+        """Uma ferramenta que nunca avisou que terminou nao prende o icone."""
+        now=self.clock();old=[key for key,item in self.tools.items() if now-item['at']>(pendente if item.get('pendente') else trabalhando)]
+        for key in old:del self.tools[key]
+        return [('hide',{'id':'acao-'+key}) for key in old]
 
     def due(self):
         """Ferramentas que ja passaram do tempo minimo para merecer um icone."""
@@ -162,8 +174,10 @@ class SceneIcons:
         key=str(name or '').partition(':')[0];item=self.tools.get(key)
         if item is None:return []
         if state=='pending':
-            item['on']=True;self.drawn.add(item['icon']);return [('show',{'id':'acao-'+key,'icon':item['icon'],'title':item['title'],'detail':'Aguardando você','state':'working'})]
+            item.update(on=True,pendente=True,at=self.clock());self.drawn.add(item['icon']);return [('show',{'id':'acao-'+key,'icon':item['icon'],'title':item['title'],'detail':'Aguardando você','state':'working'})]
         if state=='running':return []
+        item['vezes']-=1
+        if item['vezes']>0 and state not in ('failed','uncertain'):return []
         del self.tools[key];proven=state in ('completed','success','done','verified')
         if state in ('failed','uncertain') and (item['on'] or key in ACTS):
             text='Não deu certo' if state=='failed' else 'Resultado não confirmado';show=[] if item['on'] else [('show',{'id':'acao-'+key,'icon':item['icon'],'title':item['title'],'detail':text,'state':'working'})]

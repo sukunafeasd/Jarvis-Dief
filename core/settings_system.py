@@ -54,12 +54,6 @@ class SystemPage(QScrollArea):
         section=SettingsSection('CONTROLE DO COMPUTADOR','O que o Jarvis faz sozinho quando você pede.','shield-check');page.addWidget(section)
         self.control=self._switch('Controle total do computador',config.get('controle_total',True) is not False);self.control.toggled.connect(lambda on:self._save(controle_total=on))
         section.form.addRow(field_label('Controle total','Ligado, ele cria, apaga, instala e executa direto. Desligado, pergunta antes. O que apaga um disco ou o Windows ele sempre pergunta.','shield-check'),self.control)
-        self.panel_remote = self._switch('Chat remoto do Painel Dief', bool(config.get('painel_remote_chat')))
-        self.panel_remote.toggled.connect(lambda on: self._save(painel_remote_chat=on))
-        section.form.addRow(field_label('Chat remoto do Painel', 'Receba comandos da sua conta do Painel neste PC. Ative apenas nos seus computadores.', 'monitor'), self.panel_remote)
-        self.relink = QPushButton('Vincular este PC de novo')
-        self.relink.clicked.connect(self._relink_panel)
-        section.form.addRow(field_label('Computador desvinculado', 'Use depois de remover este PC no site do Painel.', 'monitor'), self.relink)
         shortcut=QLabel('Ctrl+Alt+J chama o Jarvis de qualquer programa e alterna entre o painel e o Astral.');shortcut.setObjectName('settingsMeta');shortcut.setWordWrap(True);section.form.addRow(shortcut)
 
         section=SettingsSection('MANUTENÇÃO','Diagnóstico e recuperação.','hard-drive');page.addWidget(section)
@@ -113,14 +107,6 @@ class SystemPage(QScrollArea):
     def _restart(self):
         notice=getattr(self.hub.window,'_update_notice',None)
         if notice:notice.restart(self.notice.setText)
-
-    def _relink_panel(self):
-        from core.painel_relay import device_identity
-        try:
-            device_identity(reset=True)
-            self.notice.setText('O Jarvis aparecerá como um novo computador no Painel.')
-        except (OSError, ValueError):
-            self.notice.setText('Não consegui vincular este computador de novo.')
 
     def _save(self,**values):
         from memory.config_manager import mutate_config

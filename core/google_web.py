@@ -61,7 +61,7 @@ def _pela_pagina():
         try:await page.wait_for_selector('tr.zA,.ae4 .TC,td.TC,[role=main]',timeout=20000)
         except Exception:raise ValueError('O Gmail não abriu a tempo.') from None
         await page.wait_for_timeout(600);return await page.evaluate(CONTA),await page.evaluate(LISTA)
-    account,rows=navegador().usar(work,60)
+    account,rows=navegador().usar(work,60,propria='google')
     if not account and not rows:raise Ligar('O Gmail não abriu com essa sessão. Entre de novo em Conexões, Google.')
     return account,rows
 
@@ -110,7 +110,7 @@ def ler(identifier):
         try:await page.wait_for_selector('.adn .a3s',timeout=20000)
         except Exception:raise ValueError('O e-mail não abriu a tempo.') from None
         return await page.evaluate(LER)
-    data=navegador().usar(work,60)
+    data=navegador().usar(work,60,propria='google')
     if not data['mensagens']:raise ValueError('O e-mail abriu, mas o texto não apareceu.')
     last=data['mensagens'][-1];return {'id':'web:'+key,'de':last['de'],'endereco':last['endereco'],'assunto':data['assunto'],'quando':last['quando'],'texto':last['texto'][:12000],'anexos':[{'nome':name.split('\n')[0]} for name in last['anexos']],**({'tem_conversa_anterior':True} if len(data['mensagens'])>1 else {})}
 
@@ -121,7 +121,7 @@ def procurar(said,limit=10):
         try:await page.wait_for_selector('tr.zA,.ae4 .TC,td.TC',timeout=20000)
         except Exception:raise ValueError('A busca do Gmail não respondeu a tempo.') from None
         await page.wait_for_timeout(500);return await page.evaluate(LISTA)
-    rows=navegador().usar(work,60)[:limit];return {'total':len(rows),'mensagens':[{**row,'id':'web:'+row['id'],'ordem':'','anexos':[],'automatico':False} for row in rows]}
+    rows=navegador().usar(work,60,propria='google')[:limit];return {'total':len(rows),'mensagens':[{**row,'id':'web:'+row['id'],'ordem':'','anexos':[],'automatico':False} for row in rows]}
 
 
 ENVIAR='div[role="button"].aoO,div[role="button"][data-tooltip^="Enviar"],div[role="button"][aria-label^="Enviar"],div[role="button"][aria-label^="Send"]'
@@ -142,7 +142,7 @@ def responder(identifier,text):
     async def work(page,_):
         await _pagina(page,'all/'+key);await page.wait_for_selector('.adn .a3s',timeout=20000);who=await page.evaluate("()=>{const e=[...document.querySelectorAll('.adn .gD')].pop();return [e?.getAttribute('name')||'',e?.getAttribute('email')||''];}")
         await page.locator('span.ams.bkH,[role="button"][aria-label^="Responder"]:not([aria-label*="todos"]),[role="link"][aria-label^="Reply"]').last.click(timeout=10000);await _mandar(page,text);return who
-    name,address=navegador().usar(work,80);return {'para':address,'nome':name or address,'aceito_pelo_servidor':True,'em_enviados':True}
+    name,address=navegador().usar(work,80,propria='google');return {'para':address,'nome':name or address,'aceito_pelo_servidor':True,'em_enviados':True}
 
 
 def enviar(to,subject,text):
@@ -152,7 +152,7 @@ def enviar(to,subject,text):
         await page.goto(f"{MAIL}?view=cm&fs=1&tf=1&to={quote(','.join(people))}&su={quote(subject or '')}",wait_until='domcontentloaded',timeout=30000)
         if 'accounts.google.com' in page.url:raise Ligar('A sessão do Google terminou. Entre de novo em Conexões, Google.')
         await _mandar(page,text)
-    navegador().usar(work,80);return {'para':people,'assunto':subject,'aceito_pelo_servidor':True,'em_enviados':True}
+    navegador().usar(work,80,propria='google');return {'para':people,'assunto':subject,'aceito_pelo_servidor':True,'em_enviados':True}
 
 
 def tirar(identifier,trash=False):
@@ -162,7 +162,7 @@ def tirar(identifier,trash=False):
         await _pagina(page,'all/'+key);await page.wait_for_selector('.adn .a3s',timeout=20000);spot=page.locator(','.join([f'div[act="{act}"]',*(f'[role="button"][aria-label="{name}"]' for name in names)])).locator('visible=true');await spot.first.click(timeout=8000)
         try:await page.wait_for_function(r'()=>/arquivad|archived|lixeira|trash/i.test(document.querySelector(".bAq,[role=alert]")?.innerText||"")',timeout=12000);return True
         except Exception:return False
-    return navegador().usar(work,70)
+    return navegador().usar(work,70,propria='google')
 
 
 # -- agenda ------------------------------------------------------------------------
@@ -190,7 +190,7 @@ def criar_evento(titulo,inicio,fim,dia=False,local='',notas=''):
         await page.goto(f"{AGENDA}u/0/r/eventedit?text={quote(titulo)}&dates={shape(inicio)}/{shape(fim)}&location={quote(local)}&details={quote(notas)}",wait_until='domcontentloaded',timeout=30000)
         if 'accounts.google.com' in page.url:raise Ligar('A sessão do Google terminou. Entre de novo em Conexões, Google.')
         save=page.locator('#xSaveBu,[role="button"][aria-label="Salvar"],button[aria-label="Salvar"],button[aria-label="Save"]').locator('visible=true').first;await save.click(timeout=20000);await page.wait_for_url(re.compile(r'/r(?:/(?!eventedit)|$|\?)'),timeout=15000)
-    navegador().usar(work,80)
+    navegador().usar(work,80,propria='google')
     for wait in (1.5,3,5):
         time.sleep(wait);_cache.pop('agenda',None)
         if any(row['titulo'].strip()==titulo.strip() and abs((row['inicio']-inicio).total_seconds())<61 for row in eventos(inicio-timedelta(hours=1),fim+timedelta(hours=1))):return True
@@ -212,7 +212,7 @@ def drive(said,limit=12):
         try:await page.wait_for_selector('[data-id]',timeout=15000)
         except Exception:return []
         await page.wait_for_timeout(600);return await page.evaluate(DRIVE)
-    return [{**row,'tipo':(_tipo(row['nome']) or ('arquivo','')) [0]} for row in navegador().usar(work,60)][:limit]
+    return [{**row,'tipo':(_tipo(row['nome']) or ('arquivo','')) [0]} for row in navegador().usar(work,60,propria='google')][:limit]
 
 
 def baixar(identifier,name,folder):

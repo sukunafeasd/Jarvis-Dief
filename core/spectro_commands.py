@@ -38,6 +38,8 @@ def request(text,active=False):
     if value in ('voce esta atrapalhando a tela','esta atrapalhando a tela','sai da frente','fique mais discreto','fica mais discreto'):
         return 'minimal',{}
     if value in ('limpe a tela','limpa a tela','limpe as marcacoes','tire as marcacoes','remova os destaques'):return 'clear',{}
+    if re.fullmatch(r'(?:traga|traz|tragam|mostre|mostra|abra|abre|exiba|exibe|quero)(?: a| o)?(?: barra(?: do chat| de chat)?| chat| caixa(?: de texto| de mensagem)?| controles| teclado)',value):
+        return 'controls',{}
     if value in ('pare de observar minha tela','pare de observar a tela','pare de observar','ative a privacidade','ativar privacidade','modo privado'):
         return 'privacy',{}
     if value in ('acompanhe este aplicativo','acompanha esse aplicativo','observe este aplicativo','observe essa janela','pode acompanhar esse aplicativo','acompanhe esta janela'):

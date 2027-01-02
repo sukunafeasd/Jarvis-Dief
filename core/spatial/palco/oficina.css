@@ -1,9 +1,0 @@
-/* Forja: a oficina recebe o tema equipado, com a luz de brasa do modo. */
-html,body,#forgeScene,#creationArea{background:transparent!important}
-#creationArea{border:0!important;box-shadow:none!important;place-items:end center!important;padding-bottom:4vh;font:500 17px "Exo 2","Segoe UI",sans-serif!important;color:var(--text)!important}
-#creationArea::before{content:"Diga o que vamos criar"}body[data-has-preview=true] #creationArea::before{content:""}
-#creationArea>*:not(iframe){text-shadow:0 0 18px var(--bg)}
-body,.panel-title,.model-value,#projectName{font-family:'Exo 2','Segoe UI',sans-serif}
-.panel-title,.model-value{font-family:var(--display)!important}
-.forge-panel{border-radius:var(--r-card)!important;corner-shape:var(--canto);border-color:color-mix(in srgb,#ff9a3d 55%,var(--accent))!important;background:var(--textura),color-mix(in srgb,var(--bg2) 92%,transparent)!important;box-shadow:0 0 50px -12px #ff8a3a88,inset 0 1px 0 color-mix(in srgb,var(--text) 30%,transparent)!important}
-.step-item{border-radius:var(--r-ctl)!important;corner-shape:var(--canto)}

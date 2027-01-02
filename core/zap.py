@@ -91,12 +91,37 @@ def procurar(texto,nome='',limite=20,via=None):
 
 def enviar(nome,texto,responder='',via=None):
     use=via or transport
-    try:who=pessoa(nome,True,via);result=use.dentro('enviar',who['id'],str(texto),{'responder':responder},seconds=60)
+    try:who=pessoa(nome,True,via)
     except SemDentro:who={'id':nome,'nome':nome};result={'ok':False}
+    else:result=_mandar(use,who,str(texto),responder)
     if not result['ok'] and not result.get('incerto'):
         # Nada saiu por dentro: tenta uma unica vez digitando na propria pagina.
         old=_pagina(use,'send',who['nome'],str(texto));result={'ok':bool(old.get('ok')),'nome':old.get('recipient') or who['nome'],'incerto':bool(old.get('uncertain')),'erro':old.get('error','')}
     return {**result,'nome':result.get('nome') or who['nome'],'id_conversa':who['id']}
+
+
+def _mandar(use,who,text,reply,again=True):
+    """Manda e fica com a certeza: na duvida, volta a conversa e olha se a mensagem esta la."""
+    try:old=use.dentro('conferir',who['id'],text,seconds=25)['ids']
+    except SemDentro:return {'ok':False}
+    except SemLigacao:raise
+    except ValueError:old=None          # sem saber o que ja estava la, a duvida fica com a pessoa
+    try:result=use.dentro('enviar',who['id'],text,{'responder':reply},seconds=60)
+    except SemDentro:return {'ok':False}
+    except SemLigacao:raise
+    except ValueError as error:result={'ok':False,'incerto':True,'erro':str(error)}
+    if result['ok'] or not result.get('incerto') or old is None:return result
+    seen=None
+    for pause in (1.5,3,5):
+        time.sleep(pause)
+        try:seen=use.dentro('conferir',who['id'],text,old,seconds=30)
+        except ValueError as error:print('[WhatsApp] conferir:',str(error)[:90]);continue
+        if seen['recebeu']:return {'ok':True,'nome':seen['nome']}
+        if seen['recusou']:return {'ok':False,'nome':seen['nome'],'erro':'o WhatsApp recusou a mensagem'}
+    if seen and seen['achei']:return {'ok':False,'nome':seen['nome'],'incerto':True,'erro':'ela está na conversa, mas ainda com o reloginho. O WhatsApp manda sozinho quando a internet voltar; não precisa repetir'}
+    # A conversa abriu e a mensagem nao esta nela: nada saiu, e repetir uma vez e seguro.
+    if seen and again:return _mandar(use,who,text,reply,False)
+    return result
 
 
 def arquivo(nome,caminho,legenda='',via=None):

@@ -1,7 +1,9 @@
 """Blue optical glass for settings and pinned projections; cached native material."""
 from PyQt6.QtCore import Qt,QRectF
-from PyQt6.QtGui import QColor,QPainter,QPainterPath,QPixmap,QPen,QLinearGradient
+from PyQt6.QtGui import QColor,QImage,QPainter,QPainterPath,QPixmap,QPen,QLinearGradient
+from collections import OrderedDict
 from functools import lru_cache
+import threading
 from pathlib import Path
 
 
@@ -30,11 +32,44 @@ def form_path(rect,form,radius):
     path.addRoundedRect(rect,r,r);return path
 
 
+# Uma chapa grande custa uns 100 ms: feita uma vez por tamanho e tema, e de preferencia antes da hora.
+_chapas=OrderedDict();_trava=threading.Lock()
+
+
+def _chave(width,height,scale,accent):
+    from core import themes
+    return themes.current()['id'],int(width),int(height),round(min(1.5,scale),3),str(accent or '')
+
+
+def adiantar(pedidos):
+    """Desenha chapas numa linha a parte; na hora de pintar elas ja estao prontas."""
+    rows=[row for row in dict.fromkeys(pedidos) if row[0]>1 and row[1]>1 and _chave(*row) not in _chapas]
+    def work():
+        for row in rows:
+            try:_guardar(_chave(*row),_desenhar(*row))
+            except Exception as error:print('[Chapas]',type(error).__name__);return
+    if rows:threading.Thread(target=work,daemon=True,name='Chapas').start()
+
+
+def _guardar(key,image):
+    with _trava:
+        _chapas[key]=image;_chapas.move_to_end(key)
+        # As pequenas quase nao pesam; o limite conta pontos de imagem, perto de 60 MB.
+        while len(_chapas)>1 and sum(item.width()*item.height() for item in _chapas.values())>15_000_000:_chapas.popitem(last=False)
+
+
 def themed_plate(width,height,scale=1,accent=None):
+    key=_chave(width,height,scale,accent)
+    with _trava:image=_chapas.get(key)
+    if image is None:image=_desenhar(width,height,scale,accent);_guardar(key,image)
+    return QPixmap.fromImage(image)
+
+
+def _desenhar(width,height,scale=1,accent=None):
     """Vidro do tema: cor, textura, corte e luz vindos do tema equipado."""
     from core import themes
     theme=themes.current();c=theme['colors'];form=theme['form'];light=theme['tone']=='light';radius={'terminal':3,'plate':8,'retro':5,'soft':26,'arcade':16}.get(form,17)
-    scale=min(1.5,scale);image=QPixmap(max(1,round(width*scale)),max(1,round(height*scale)));image.setDevicePixelRatio(scale);image.fill(Qt.GlobalColor.transparent)
+    scale=min(1.5,scale);image=QImage(max(1,round(width*scale)),max(1,round(height*scale)),QImage.Format.Format_ARGB32_Premultiplied);image.setDevicePixelRatio(scale);image.fill(Qt.GlobalColor.transparent)
     p=QPainter(image);p.setRenderHint(QPainter.RenderHint.Antialiasing);area=QRectF(6,6,max(1,width-12),max(1,height-12));path=form_path(area,form,radius)
     def tone(name,alpha=255,other=None,k=0):
         color=QColor(themes._hex(themes.mix(c[name],c[other],k)) if other else c[name]);color.setAlpha(alpha);return color

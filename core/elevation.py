@@ -1,4 +1,4 @@
-"""Elevacao sob demanda: o Jarvis abre sem administrador e pede so quando precisa."""
+"""Administrador: o Jarvis so abre com ele, e quem concede e sempre a janela do Windows."""
 import ctypes
 import os
 from pathlib import Path
@@ -13,6 +13,37 @@ def is_admin():
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
     except OSError:
         return False
+
+
+def conta_comum():
+    """True quando a conta do Windows nao e de administrador: elevar entraria com outra pessoa."""
+    if os.name != 'nt':
+        return False
+    from ctypes import wintypes
+    token, kind, size = wintypes.HANDLE(), wintypes.DWORD(), wintypes.DWORD()
+    advapi, kernel = ctypes.WinDLL('advapi32'), ctypes.WinDLL('kernel32')
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    advapi.OpenProcessToken.argtypes = (wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE))
+    advapi.GetTokenInformation.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD))
+    try:
+        if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), 8, ctypes.byref(token)):
+            return False
+        # 18 = tipo da elevacao: 1 nao ha outra identidade, 2 ja elevado, 3 administrador com o UAC.
+        found = advapi.GetTokenInformation(token, 18, ctypes.byref(kind), 4, ctypes.byref(size))
+        return bool(found) and kind.value == 1 and not is_admin()
+    except OSError:
+        return False
+    finally:
+        if token:
+            kernel.CloseHandle(token)
+
+
+def reabrir_elevado(arguments):
+    """Abre este mesmo programa pedindo a permissao. False quando a pessoa recusa."""
+    shell = ctypes.windll.shell32
+    shell.ShellExecuteW.restype = ctypes.c_void_p
+    result = shell.ShellExecuteW(None, 'runas', sys.executable, subprocess.list2cmdline(arguments), str(Path(sys.executable).resolve().parent), 1)
+    return (result or 0) > 32
 
 
 def restart_elevated():

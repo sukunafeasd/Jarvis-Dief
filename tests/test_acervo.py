@@ -89,11 +89,14 @@ class NaJanela(unittest.TestCase):
     def test_pins_what_is_already_on_the_free_screen(self):
         self.do(acao='mostrar',tipo='lista',titulo='Presentes',itens=['Ana | livro','Caio | bola']);out=self.do(acao='fixar',nome='isso');self.assertTrue(out['ok'],out);self.assertEqual(next(iter(self.window._pin_previews.values()))['data']['title'],'Presentes')
 
-    def test_old_big_pins_come_back_small_once(self):
-        self.do(acao='fixar',nome='lua');self.window._pin_previews['peca:lua']['placement']={'x':.1,'y':.1,'width':.34,'height':.44};ui.API_FILE.write_text('{"user_name":"Ana"}')
+    def test_saved_size_and_position_are_kept_exactly(self):
+        # O tamanho que a pessoa deixou e salvo e restaurado igual, mesmo depois de reabrir.
+        self.do(acao='fixar',nome='lua');self.window._pin_previews['peca:lua']['placement']={'x':.1,'y':.1,'width':.34,'height':.44};self.window._pin_previews['peca:lua']['escala']=.6;ui.API_FILE.write_text('{"user_name":"Ana"}')
         flag={}
         with patch('memory.config_manager.mutate_config',lambda work,**_:work(flag)):
-            self.window._encolher_antigos();self.assertEqual(self.window._pin_previews['peca:lua']['placement'],{'x':.1,'y':.1});self.window._pin_previews['peca:lua']['placement'].update(width=.3,height=.3);self.window._encolher_antigos();self.assertEqual(self.window._pin_previews['peca:lua']['placement']['width'],.3)
+            self.window._encolher_antigos()
+        self.assertEqual(self.window._pin_previews['peca:lua']['placement'],{'x':.1,'y':.1,'width':.34,'height':.44})
+        self.assertEqual(self.window._pin_previews['peca:lua']['escala'],.6)
 
     def test_eight_fit_without_touching_each_other_nor_the_hologram(self):
         for w,h in ((1280,660),(1600,830),(1920,1000),(2560,1300)):

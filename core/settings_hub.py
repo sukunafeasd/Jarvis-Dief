@@ -5,6 +5,7 @@ import threading
 import os
 import weakref
 import queue
+import time
 from core.bounded_work import BoundedWork
 from pathlib import Path
 from PyQt6.QtCore import QTimer, pyqtSignal, Qt, QSize, QEvent
@@ -21,6 +22,7 @@ _CONNECTION_WORK=BoundedWork(workers=3,capacity=6,name='ConnectionSetup')
 
 class SettingsHub(SettingsSurface):
     connection_done = pyqtSignal(object)
+    caca_pronta = pyqtSignal(str)
 
     def __init__(self, window, config_path, palette, aos_poucos=False):
         """`aos_poucos`: monta uma pagina por vez, entre um quadro e outro, sem prender a tela."""
@@ -45,13 +47,28 @@ class SettingsHub(SettingsSurface):
         """Mede e pinta cada pagina uma vez, escondida: a primeira visita ja sai pronta."""
         screen=self.window.screen() if hasattr(self.window,'screen') else None
         if screen is not None:self.resize(screen.size())
-        self.ensurePolished();keys=list(range(self.tabs.count()));rows=iter(keys)
+        from PyQt6.QtCore import QRect
+        from core.hud_glass import HudGlassFrame
+        from core.observatory_theme import adiantar
+        self.ensurePolished();pages=list(range(self.tabs.count()));fila=[]
+        # Um pouquinho por vez: o holograma segue animando enquanto isto acontece. As chapas de
+        # vidro, que sao o que pesa, saem em outra linha.
         def one():
-            index=next(rows,None)
-            if index is None or self.isVisible():self._calor.stop();return
-            page=self.tabs.widget(index)
-            if page is not None:page.ensurePolished();page.resize(self.tabs.size());page.grab()
-        self.layout().activate();self._calor=QTimer(self);self._calor.setInterval(70);self._calor.timeout.connect(one);self._calor.start()
+            if self.isVisible() or self._closed:self._calor.stop();return
+            until=time.perf_counter()+.007
+            while fila and time.perf_counter()<until:
+                widget=fila.pop(0)
+                try:
+                    if widget.width()*widget.height()<160_000:widget.grab()
+                except RuntimeError:continue
+            if fila:return
+            if not pages:self._calor.stop();return
+            page=self.tabs.widget(pages.pop(0))
+            if page is None:return
+            page.ensurePolished();page.resize(self.tabs.size());page.grab(QRect(0,0,1,1));inside=page.findChildren(QWidget)
+            adiantar([(item.width(),item.height(),item.devicePixelRatioF(),item._accent) for item in inside if isinstance(item,HudGlassFrame)])
+            fila.extend(item for item in inside if type(item).__name__ in ('Placa','ThemeTile'))
+        self.layout().activate();self._calor=QTimer(self);self._calor.setInterval(28);self._calor.timeout.connect(one);self._calor.start()
 
     def _montar(self, window, config_path):
         self.window, self.config_path = window, config_path
@@ -135,10 +152,14 @@ class SettingsHub(SettingsSurface):
         self.quality=QComboBox()
         for text,value in (('Automática','auto'),('Máxima','maxima'),('Alta','alta'),('Média','media'),('Leve','leve')):self.quality.addItem(text,value)
         self.quality.setAccessibleName('Qualidade 3D');self.quality.setMaximumWidth(320);self.quality.setCurrentIndex(max(0,self.quality.findData(cfg.get('qualidade_3d','auto'))));form.addRow(field_label('Qualidade 3D','Automática acompanha a placa de vídeo e se ajusta sozinha.','cpu'),self.quality)
-        self.video_compat=LightSwitch();self.video_compat.setAccessibleName('Compatibilidade de vídeo');self.video_compat.setChecked(cfg.get('video_compativel') is True);self.video_compat.toggled.connect(self._set_video_compat);form.addRow(field_label('Compatibilidade de vídeo','Ligue só se a tela piscar. Vale na próxima abertura.','monitor'),self.video_compat)
+        self.video_compat=QComboBox();self.video_compat.setAccessibleName('Vídeo');self.video_compat.setMaximumWidth(320)
+        for text,value in (('Sem piscar (recomendado)','compativel'),('Equilibrado','estavel'),('Direto na placa (mais rápido)','direto')):self.video_compat.addItem(text,value)
+        from core.video import modo
+        self.video_compat.setCurrentIndex(max(0,self.video_compat.findData(modo())));self.video_compat.currentIndexChanged.connect(lambda _:self._set_video_compat(self.video_compat.currentData()));form.addRow(field_label('Vídeo','"Sem piscar" desliga a composição direta e acaba com a piscada preta, inclusive com outra janela por cima. Vale na próxima abertura.','monitor'),self.video_compat)
         from core import video
         self.video_notice=QLabel(video.summary() or 'A medição aparece aqui depois da primeira abertura.');self.video_notice.setObjectName('settingsMeta');self.video_notice.setWordWrap(True);form.addRow(self.video_notice)
         copy_video=QPushButton('Copiar diagnóstico de vídeo');copy_video.clicked.connect(self._copy_video);form.addRow(copy_video)
+        self.caca=QPushButton('Procurar piscadas por 45 segundos');self.caca.setAccessibleDescription('Use o Jarvis normalmente enquanto ele olha a própria tela');self.caca_pronta.connect(self._cacou);self.caca.clicked.connect(self._cacar);form.addRow(self.caca)
         yield
         voice_section=SettingsSection('VOZ E ÁUDIO','Voz principal e dispositivos de áudio.','volume-2');appearance_layout.addWidget(voice_section);form=voice_section.form
         self.speech_provider=QComboBox();self.speech_provider.addItem('Fish Audio · voz DIEF JARVIS','fish_audio');self.speech_provider.addItem('Voz nativa da IA','gemini')
@@ -268,10 +289,19 @@ class SettingsHub(SettingsSurface):
         self.ai_notice.setText('Reconectando com o modelo escolhido.')
         if callable(getattr(self.window,'on_connection_test',None)):self.window.on_connection_test()
 
-    def _set_video_compat(self,on):
+    def _set_video_compat(self,mode):
         from memory.config_manager import mutate_config
-        try:mutate_config(lambda cfg:cfg.update(video_compativel=bool(on)),path=self.config_path);self.video_notice.setText('Feche e abra o Jarvis para aplicar.')
+        try:mutate_config(lambda cfg:cfg.update(video_modo=str(mode)),path=self.config_path);self.video_notice.setText('Feche e abra o Jarvis para aplicar.')
         except (OSError,ValueError):self.video_notice.setText('Não foi possível salvar esta opção.')
+
+    def _cacar(self):
+        from core import cacador
+        try:started=cacador.unico.comecar(45,lambda result:self.caca_pronta.emit(cacador.frase(result)))
+        except OSError as error:self.video_notice.setText(str(error));return
+        if started:self.caca.setEnabled(False);self.video_notice.setText('Olhando. Feche esta tela e use o Jarvis como sempre; o resultado aparece aqui e em Atividade.')
+
+    def _cacou(self,text):
+        self.caca.setEnabled(True);self.video_notice.setText(text);self.window.hud.append_log('SYS: '+text)
 
     def _copy_video(self):
         from core import video
@@ -688,43 +718,56 @@ class SettingsHub(SettingsSurface):
 
     def _parado(self):return bool(self._config().get('reduce_motion',False))
 
-    def _desliza(self,start,end,ms,done=None):
-        from PyQt6.QtCore import QVariantAnimation
-        old=getattr(self,'_veu',None)
-        if old is not None:old.stop()
-        veil=self._veu=QVariantAnimation(self);veil.setStartValue(float(start));veil.setEndValue(float(end));veil.setDuration(ms);veil.valueChanged.connect(self.setWindowOpacity)
-        if done:veil.finished.connect(done)
-        veil.start()
+    def _retrato(self):
+        """O que esta na tela agora, para trocar de uma para a outra sem janela semitransparente:
+        no Windows, mudar a opacidade de uma janela com video pisca preto."""
+        owner=self.window
+        if getattr(owner,'_stage',None) is None or not owner.isVisible() or owner.isMinimized():return None
+        picture=owner.grab();return None if picture.isNull() else picture
+
+    def _tela(self):
+        from core.entradas import Entrada
+        layer=self._camada=getattr(self,'_camada',None) or Entrada(self);return layer
 
     def abrir(self):
         """Entra por cima do holograma: a tela clareia enquanto os blocos sobem ate o lugar."""
         self.terminar();self._animado=False
-        if self._parado():self.setWindowOpacity(1.);self.showFullScreen();self._animado=True;return
-        self.setWindowOpacity(0.);self.showFullScreen();QTimer.singleShot(0,self._entrada)
+        from core.video import sem_piscar
+        if self._parado():sem_piscar(self,self.showFullScreen,90);self._animado=True;return
+        self._antes=self._retrato();layer=self._tela()
+        if self._antes is not None:layer.cobrir(self.screen().geometry().translated(-self.screen().geometry().topLeft()),self._antes)
+        sem_piscar(self,self.showFullScreen,120,layer if self._antes is not None else None);QTimer.singleShot(0,self._entrada)
 
     def _entrada(self):
         if not self.isVisible():return
-        from core.entradas import Bloco,Entrada,_foto,blocos
+        from core.entradas import Bloco,_foto,blocos
         self.layout().activate();page=self.tabs.currentWidget();parts=[Bloco(_foto(self.rail),self.rail.geometry(),(-70,0),1.,0.),Bloco(_foto(self.section_title),self.section_title.geometry(),(0,-18),1.,.05),Bloco(_foto(self.sair),self.sair.geometry(),(0,-18),1.,.05)]
         if page is not None:parts+=blocos(page,self,.07,.04,(0,52))
-        layer=self._camada=getattr(self,'_camada',None) or Entrada(self);layer.tocar(self.rect(),self.chapa(),parts,.5);self._desliza(0.,1.,190);self._animado=True
+        self._tela().tocar(self.rect(),self.chapa(),parts,.5,antes=self._antes);self._antes=None;self._animado=True
 
     def _entrar_pagina(self):
         if not self.isVisible() or self._parado() or getattr(self,'_detail_transition',False):return
-        from core.entradas import Entrada,blocos
+        from core.entradas import blocos
         page=self.tabs.currentWidget()
         if page is None:return
-        self.layout().activate();area=self.tabs.geometry();plate=self.chapa();layer=self._camada=getattr(self,'_camada',None) or Entrada(self);layer.tocar(area,plate.copy(area),blocos(page,self,0.,.028,(0,26)),.34)
+        self.layout().activate();area=self.tabs.geometry();plate=self.chapa();self._tela().tocar(area,plate.copy(area),blocos(page,self,0.,.028,(0,26)),.34)
 
     def fechar_suave(self):
         """O X: some em um sopro. Com alteracao pendente, pergunta antes."""
         if self._parado() or not self.isVisible() or self.pending_changes():self.close();return
-        self._desliza(self.windowOpacity(),0.,150,self.close)
+        picture=self._retrato()
+        if picture is None:self.close();return
+        self._tela().sair(picture,self.close)
 
     def closeEvent(self,event):
         if not getattr(self,'_leaving',False) and not getattr(self.window,'_closed_for_shutdown',False) and self.isVisible() and hasattr(self,'_saved_fields') and self.pending_changes():
             event.ignore();self._ask_pending();return
-        self._closed=True;self._animado=False;self.services_page.solta()
+        self._closed=True;self._animado=False
+        if not self.pronta:
+            # Fechada no meio do preparo (tema ou conta trocou): para a obra e sai inteira.
+            if hasattr(self,'_pedreiro'):self._pedreiro.stop()
+            self._obra=iter(());super().closeEvent(event);return
+        self.services_page.solta()
         if getattr(self,'_camada',None) is not None:self._camada.acabar()
         if self._ai_check:
             self._connection_checks.invalidate('ai');self._ai_check=None
@@ -801,7 +844,8 @@ class SettingsHub(SettingsSurface):
 
     def hideEvent(self,event):
         if hasattr(self,'timer'):self.timer.stop()
-        if self.windowOpacity()<1:self.setWindowOpacity(1.)
+        layer=getattr(self,'_camada',None)
+        if layer is not None:layer.hide();layer.antes=layer.fundo=None
         super().hideEvent(event)
 
     def resizeEvent(self,event):

@@ -10,7 +10,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from core import biblioteca
+from core import biblioteca,poder
 from core.poder import plain
 
 TIPOS=('texto','lista','cartoes','tabela','grafico','fluxo','linha_do_tempo','icone3d','forma3d','desenho','imagem','contagem','codigo','aovivo','mascote','cena')
@@ -239,15 +239,42 @@ def cena(nome,dados,player=None,id=None,titulo='',tamanho='medio'):
     with _lock:
         before=_itens.get(key) or {}
         if not before:lembrar()
-        _itens[key]={'tipo':'cena','cena':nome,'titulo':titulo or before.get('titulo',''),'_itens':[],'_nome':nome,'texto':'','escala':TAMANHOS.get(tamanho,1.),'estilo':'','lugar':before.get('lugar'),'dados':dados}
+        _itens[key]={'tipo':'cena','cena':nome,'titulo':titulo or before.get('titulo',''),'_itens':[],'_nome':nome,'texto':'','escala':TAMANHOS.get(tamanho,1.),'estilo':'','lugar':before.get('lugar'),'dados':dados,'_dono':'ferramenta','_em':time.monotonic()}
         while len(_itens)>LIMITE:_itens.pop(next(iter(_itens)))
     return enviar(player)
+
+
+# Dono e prazo ------------------------------------------------------------------------
+# A pessoa mandou por: fica ate ela tirar. O resto sai sozinho.
+PEDIU=re.compile(r'\b(?:mostr\w*|coloc\w*|poe|ponha|bot[ae]\w*|deix[ae]\w*|desenh\w*|escrev\w*|anot\w*|cri[ae]\w*|mont[ae]\w*|abr[aei]\w*|exib\w*|projet\w*|guard\w*|fix\w*|na tela|no canto|icones?|graficos?|tabela|lista|contagem|cronometro|timer|relogio|quero ver|fotos?|imagem|imagens|compar\w*)\b')
+REFERE=re.compile(r'\b(?:isso|nisso|ess[ae]s?|dess[ae]s?|ness[ae]s?|estes?|estas|deste|aquel[ae]s?|el[ae]s?|del[ae]s?|nel[ae]s?|tela|maior|menor|aument\w*|diminu\w*|mud[ae]\w*|troc\w*|tir[ae]\w*|remov\w*|apag\w*|limp\w*|mov[ae]\w*|fix\w*|(?:fal|cont|diz|dig|sab)\w* mais|mais (?:um|uma|detalhes?|sobre|fundo)|outr[oa]s?|proxim[oa]s?|anterior|continu\w*|explic\w*|detalh\w*|primeir[oa]|segund[oa]|terceir[oa]|ultim[oa]|respond\w*|le|leia|ouvir|abr[ae]\w*)\b')
+VIVOS=('contagem','aovivo')
+PRAZO={'resposta':26.,'ferramenta':45.};DEMORADAS={'mensagens':150.,'agenda':75.}
+
+
+def passou(motivo,dito='',quieto=0.,agora=None):
+    """Quem perdeu a vez. 'interrompido' tira na hora, 'assunto' da uns segundos, 'tempo' cobra o prazo."""
+    now=time.monotonic() if agora is None else agora;gone=[];keep=motivo=='assunto' and bool(REFERE.search(plain(dito)))
+    with _lock:
+        for key,item in list(_itens.items()):
+            owner=item.get('_dono','pessoa')
+            if owner=='pessoa':continue
+            if motivo=='interrompido':
+                # A cena de mensagens continua util para a proxima ordem; a ilustracao da fala cortada, nao.
+                if owner=='resposta' or now-item.get('_em',now)>1.5 and key not in DEMORADAS:gone.append(key)
+                else:item['_vence']=min(item.get('_vence',1e18),now+20)
+            elif motivo=='assunto':
+                if not keep:item['_vence']=min(item.get('_vence',1e18),now+(4 if owner=='resposta' else 14))
+                else:item.pop('_vence',None);item['_em']=now
+            elif now>=item.get('_vence',1e18) or min(quieto,now-item.get('_em',now))>(item.get('_prazo') or DEMORADAS.get(key,PRAZO[owner])):gone.append(key)
+        for key in gone:_itens.pop(key,None)
+    return gone
 
 
 def passageira(nome,dados,player=None,titulo='',segundos=6,id=None,tamanho='medio'):
     """Cena que conta algo que acabou de acontecer e sai sozinha, se ninguem a trocou."""
     key=id or nome;cena(nome,dados,player,key,titulo,tamanho)
-    with _lock:mine=_itens.get(key);mine['titulo']=titulo
+    with _lock:mine=_itens.get(key);mine.update(titulo=titulo,_prazo=segundos+8)
     def leave():
         with _lock:
             if _itens.get(key) is not mine:return
@@ -482,6 +509,16 @@ def fixar(p,action,player):
     return {'ok':True,'fixei':done,'fixados':fixados(player),'nota':'A peça busca os dados sozinha e se atualiza. Você ainda não sabe os valores: para dizer um, consulte.',**({'faltou':bad} if bad else {})}
 
 
+def _conferida(player,result,wanted,tudo=False):
+    """So diz que tirou depois que a cena confirma."""
+    if player is None:return result
+    from core import zelador
+    if tudo and (rows:=[row for row in zelador.na_tela(player) or [] if row['onde'] not in ('quadro','solto') and not row.get('saindo')]):zelador.tirar(player,rows)
+    left=zelador.saiu(player,wanted)
+    if left is None:return result
+    names=[row['titulo'] or row['id'] for row in left];return {**result,'ok':not left,'conferido':True,**({'error':'Ainda aparece na tela: '+', '.join(names[:4])+'. Diga a verdade e tente de novo.'} if left else {})}
+
+
 def comando(p,player=None):
     p={key:value for key,value in (p or {}).items() if value not in (None,'')};action=plain(p.get('acao') or 'mostrar').replace(' ','_')
     try:
@@ -496,6 +533,7 @@ def comando(p,player=None):
                 if len(_itens)>=LIMITE and key not in _itens:raise ValueError('A tela já tem muitos itens. Tire alguns antes.')
                 again=_itens.pop(key,None)
                 if again and again.get('lugar') and 'lugar' not in item:item['lugar']=again['lugar']
+                item['_dono']='pessoa' if item['tipo'] in VIVOS or PEDIU.search(plain(poder.texto())) or not poder.texto() else 'resposta';item['_em']=time.monotonic()
                 _itens[key]=item
             enviar(player);missing=''
             if any(card.get('foto_de') for card in item.get('cartoes',[])):
@@ -520,7 +558,7 @@ def comando(p,player=None):
             if callable(clear):
                 from core import marcas
                 clear('clear');marcas.comando({'forma':'limpar'},player)
-            return {'ok':True,'tirados':count}
+            return _conferida(player,{'ok':True,'tirados':count},lambda row:row['onde']!='prateleira' and row['onde']!='legenda',True)
         if action in ('fixar','desafixar') or action in ('tirar','remover','fechar','mover') and not achar(p.get('id') or p.get('titulo') or p.get('nome') or '') and _fixado(p,player):return fixar(p,action,player)
         if action in ('mudar','aumentar','diminuir','tamanho') and (_fixado(p,player) and not achar(p.get('id') or '') or not (p.get('id') or p.get('titulo') or p.get('nome')) and fixados(player) and (p.get('tamanho') or action!='mudar')):
             if action in ('aumentar','diminuir'):p={**p,'tamanho':'maior' if action=='aumentar' else 'menor'}
@@ -534,11 +572,17 @@ def comando(p,player=None):
         if action in ('abrir','recuperar'):
             key=abrir(p.get('nome') or p.get('id') or p.get('titulo') or '');enviar(player);return {'ok':True,'aberta':key,'na_tela':[resumo(k,v)['mostra'] or k for k,v in _itens.items()]}
         said=p.get('id') or p.get('titulo') or p.get('nome') or p.get('tipo') or '';keys=achar(said)
+        if not keys and action in ('tirar','remover','fechar') and player is not None:
+            # Nao e um item da tela livre: pode ser um icone de acao, um cartao ou a legenda.
+            from core import zelador
+            if rows:=zelador.citados(player,said):
+                left=zelador.tirar(player,rows);return {'ok':not left,'conferido':left is not None,'tirados':[row['titulo'] or row['onde'] for row in rows],**({'error':'Ainda aparece: '+', '.join(row['titulo'] or row['onde'] for row in left)} if left else {})}
+            if not _itens and zelador.na_tela(player)==[]:return {'ok':True,'conferido':True,'nota':'Conferi: não há nada meu na tela agora. Se a pessoa ainda vê algo, é de outro programa: use olhar.'}
         if not keys:
             with _lock:have=', '.join(_itens) or 'nada'
             return {'ok':False,'error':f'Não achei "{said}" na tela. Tenho: {have}.'}
         if action in ('tirar','remover','fechar'):
-            retirar(keys);enviar(player);return {'ok':True,'tirados':keys,'restam':list(_itens)}
+            retirar(keys);enviar(player);return _conferida(player,{'ok':True,'tirados':keys,'restam':list(_itens)},lambda row:row['onde']=='quadro' and row['id'] in keys)
         if action=='mover':
             place=lugar(p.get('posicao'))
             with _lock:

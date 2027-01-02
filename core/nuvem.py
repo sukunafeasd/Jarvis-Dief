@@ -15,7 +15,6 @@ import json
 import os
 import re
 import sqlite3
-from contextlib import closing
 import struct
 import threading
 import time
@@ -32,7 +31,7 @@ TAREFA=b'jrVs'    # pedaco proprio do PNG, ignorado por qualquer visualizador
 ARQUIVOS=('atalhos_de_voz.json','telas_guardadas.json','habilidades.json','conexoes.json','local_tasks.json','reminders.json','gastos.json','habitos.json','compras.json','precos.json','task-plans.json','memory/long_term.json','memory/personality.json')
 BANCOS=('memory/organizer.sqlite3','memory/resources.sqlite3','memory/routines.sqlite3','memory/conversations.sqlite3')
 # Pertence a este computador, nao a pessoa.
-DAQUI={'painel_remote_chat','astral_vidro','input_device','output_device','camera_index','os_system','qualidade_3d','video_compativel','graphics_mode','spectro_recovery','voz_padrao_aplicada','last_check','last_hash','auto_download_updates','nuvem_desligada'}
+DAQUI={'astral_vidro','input_device','output_device','camera_index','os_system','qualidade_3d','video_compativel','video_modo','graphics_mode','spectro_recovery','voz_padrao_aplicada','last_check','last_hash','auto_download_updates','nuvem_desligada'}
 SEGREDO=re.compile(r'key$|_key_|token|secret|senha|password|api_keys',re.I)
 
 
@@ -166,7 +165,7 @@ class Nuvem:
     def _banco(path):
         if not path.is_file():return None
         try:
-            with closing(sqlite3.connect(f'file:{path.as_posix()}?mode=ro',uri=True,timeout=4)) as source, closing(sqlite3.connect(':memory:')) as copy:
+            with sqlite3.connect(f'file:{path.as_posix()}?mode=ro',uri=True,timeout=4) as source,sqlite3.connect(':memory:') as copy:
                 source.backup(copy);data=copy.serialize()
             return data if len(zlib.compress(data,6))<1_400_000 else None
         except (sqlite3.Error,OSError):return None
@@ -247,7 +246,7 @@ class Nuvem:
         elif kind=='banco':
             path.parent.mkdir(parents=True,exist_ok=True);mine=self._banco(path)
             if mine:local_data.atomic_write(path.with_suffix('.antes'),mine)
-            with closing(sqlite3.connect(':memory:')) as source, closing(sqlite3.connect(path,timeout=8)) as target:source.deserialize(data);source.backup(target)
+            with sqlite3.connect(':memory:') as source,sqlite3.connect(path,timeout=8) as target:source.deserialize(data);source.backup(target)
         else:
             if path.is_file():local_data.atomic_write(path.with_suffix(path.suffix+'.antes'),path.read_bytes())
             local_data.atomic_write(path,data)

@@ -228,7 +228,10 @@ def _enviar(value,message):
     except (smtplib.SMTPException,OSError) as error:raise ValueError(_motivo(error,value['email'])+' Nada foi enviado.') from None
     try:refused=client.send_message(message)
     except smtplib.SMTPException as error:raise ValueError('O servidor não aceitou o envio: '+str(error)[:160]) from None
-    except OSError:raise ValueError('A conexão caiu durante o envio. Confira em Enviados antes de mandar de novo.') from None
+    except OSError:
+        # Caiu no meio: a copia em Enviados diz se foi.
+        if _em_enviados(message['Message-ID']):return
+        raise ValueError('A conexão caiu durante o envio e não achei a cópia em Enviados. Provavelmente não saiu: conte isso e pergunte se mando de novo.') from None
     finally:
         try:client.quit()
         except Exception:pass

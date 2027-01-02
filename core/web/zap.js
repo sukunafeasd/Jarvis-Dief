@@ -65,6 +65,14 @@ window.__jarvisZap={
     for(let i=0;i<24;i++){const m=r?.id?tenta(()=>S().MsgStore.get(ser(r.id)),null):modelos(c).filter(x=>tenta(()=>x.id.fromMe,false)&&!antes.has(ser(x.id))&&textoDe(x)===texto).pop(),ack=m?Number(tenta(()=>m.ack,0)):r?.ack??-9;if(m&&ack>=1)return {ok:true,id:ser(m.id),nome:nomeConversa(c),ack};if(m&&ack<0)return {ok:false,nome:nomeConversa(c),erro:'o WhatsApp recusou a mensagem'};if(!r&&!m&&i>7)break;await espera(500);}
     const m=modelos(c).filter(x=>tenta(()=>x.id.fromMe,false)&&!antes.has(ser(x.id))).pop();return {ok:false,nome:nomeConversa(c),incerto:!!(m||r),erro:erro||(m||r?'a mensagem ficou com o reloginho, sem confirmacao do servidor':'a mensagem nao saiu')};
   },
+  // Depois de uma duvida: a mensagem esta mesmo na conversa? 'antes' sao as iguais que ja
+  // estavam la; horario nao serve, porque o relogio do computador pode estar errado.
+  async conferir(id,texto,antes=[]){
+    const c=await abre(id),quer=limpo(texto),todas=new Map();for(const m of [...modelos(c),...await prazo(W().chat.getMessages(c.id,{count:15}),8000,[])])if(real(m)&&tenta(()=>m.id.fromMe,false)&&limpo(textoDe(m))===quer)todas.set(ser(m.id),m);
+    const ids=[...todas.keys()],m=todas.get(ids.filter(i=>!antes.includes(i)).pop());return {ids,achei:!!m,recebeu:m?Number(tenta(()=>m.ack,0))>=1:false,recusou:m?Number(tenta(()=>m.ack,0))<0:false,nome:nomeConversa(c)};
+  },
+  // Aberto em outro lugar com o mesmo perfil: retoma aqui.
+  retomar(){const s=tenta(()=>S().Socket,null);if(s&&/CONFLICT|UNLAUNCHED/i.test(String(tenta(()=>s.state,'')))){tenta(()=>s.takeover(),0);return true;}return false;},
   async arquivo(id,dados,nome,legenda){const c=await abre(id),r=await prazo(W().chat.sendFileMessage(c.id,dados,{type:'auto-detect',filename:nome,caption:legenda||undefined,waitForAck:true}),90000);return {ok:Number(r?.ack??0)>=0,id:ser(r?.id),nome:nomeConversa(c)};},
   async lida(id){await prazo(W().chat.markIsRead(id),8000,null);return true;},
   async midia(idMsg){const b=await prazo(W().chat.downloadMedia(idMsg),40000);if(b.size>18e6)throw new Error('arquivo grande demais');const d=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(b);});return {dados:d,tipo:b.type,tamanho:b.size};},

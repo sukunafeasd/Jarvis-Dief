@@ -234,7 +234,9 @@ class SpectroController:
         self.observation_timer.start()
         self._restore_preference('desktop')
         from core.spectro_strip import SpectroStrip
-        self.strip=SpectroStrip(self);self.strip.open(hold=True)
+        # Sem barra por cima do holograma: ela so aparece se a pessoa pedir ("traz a barra do chat")
+        # ou com o clique direito no holograma. A conversa por voz continua normal.
+        self.strip=SpectroStrip(self)
         self._tela(True);self.vida.start()
 
     def start_observation(self):
@@ -279,7 +281,10 @@ class SpectroController:
                 window.setWindowOpacity(0.)
                 run=getattr(self.owner,'_stage_run',None)
                 if run:run('palco.astral(true)')
-                self.active=True;self.ready=False;window.show();window.register_escape();self.timeout.start(20000)
+                self.active=True;self.ready=False
+                from core.video import transparente
+                with transparente():window.show()
+                window.register_escape();self.timeout.start(20000)
             except Exception:
                 window.dispose();window.close();window.deleteLater();self.window=None;self.active=False;raise
             return {'ok':True,'completed':False,'spectro':self.snapshot()}
@@ -292,7 +297,8 @@ class SpectroController:
             if self.observer:self.observer.clear_target()
             if self.window:self.window.dispose();self.window.close();self.window.deleteLater();self.window=None
             self._tela()
-            self.owner.show();self.owner.raise_();self.owner.activateWindow()
+            from core.video import sem_piscar
+            sem_piscar(self.owner,self.owner.show);self.owner.raise_();self.owner.activateWindow()
             run=getattr(self.owner,'_stage_run',None)
             if run:QTimer.singleShot(700,lambda:run('palco.astral(false)'))
             return {'ok':True,'completed':True,'spectro':self.snapshot()}
@@ -300,6 +306,9 @@ class SpectroController:
             self.start_observation()
             return self._perception_command(operation,settings)
         if not self.active or not self.ready:raise ValueError('O modo Astral ainda nao esta ativo e pronto.')
+        if operation=='controls':
+            if self.strip:self.strip.open(hold=True)
+            return {'ok':True,'barra':True}
         if operation in ('observe_current','resume_observation','privacy','context','highlight','note','draw','clear','quiet','forget_app'):
             return self._perception_command(operation,settings)
         if operation in ('position','reset','scale','undo_presence'):self.vida.soltar()
@@ -463,6 +472,8 @@ class SpectroController:
             self._target_color=color;self._target_at=time.monotonic()
             self.annotations.clear()
             self._target_shape=shape;self._target_text=str(settings.get('text',''))[:220]
+            view=getattr(self.window,'view',None)
+            if hasattr(view,'run'):view.run('palco.marcou&&palco.marcou()')
             return {'ok':True,'completed':False,'speech':'Consultando a posicao atual desse elemento.'}
         elif operation=='note':
             text=str(settings.get('text','')).strip()

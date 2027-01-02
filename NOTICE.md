@@ -27,3 +27,6 @@ WhatsApp por dentro (core/web/wa.js):
 
 Icones da interface: Lucide, licenca ISC (https://lucide.dev), e Simple Icons, CC0 1.0
 (https://simpleicons.org). As marcas pertencem aos seus donos.
+
+Trilha da entrada (core/spatial/palco/som): composta e sintetizada por tools/gerar_trilha.py, sem
+gravacoes nem melodias de terceiros.

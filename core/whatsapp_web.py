@@ -3,6 +3,7 @@ import asyncio
 import os
 import re
 import threading
+import time
 import unicodedata
 import shutil
 from datetime import datetime, timezone
@@ -18,6 +19,10 @@ ENDERECO = "https://web.whatsapp.com"
 LEGACY_PROFILE = legacy_location("config/whatsapp_web") or Path(__file__).resolve().parents[1] / "config/whatsapp_web"
 
 SEARCH_NAME = re.compile(r"pesquis|buscar|busca|procur|search", re.IGNORECASE)
+
+
+# A pagina morreu ou trocou no meio; a pergunta em si nao tinha nada de errado.
+CAIU = re.compile(r'closed|crash|destroyed|detached|navigat|TimeoutError|Target|__jarvisZap', re.I)
 
 
 class SemLigacao(ValueError):
@@ -574,6 +579,8 @@ class WhatsAppWeb:
         self.ready = threading.Event()
         self.start_lock = threading.Lock()
         self.last_inside = ''
+        self.loaded = 0.
+        self.used = 0.
 
     def _ensure_worker(self):
         """Start a usable event loop, including after a failed browser worker.
@@ -625,7 +632,8 @@ class WhatsAppWeb:
             options = {"headless": background, "locale": "pt-BR",
                        "viewport": {"width": 1280, "height": 900},
                        "args": ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE *.whatsapp.com , EXCLUDE *.whatsapp.net , EXCLUDE *.fbcdn.net , EXCLUDE 127.0.0.1",
-                                "--disable-background-mode", "--disable-background-timer-throttling", "--disable-renderer-backgrounding"]}
+                                "--disable-background-mode", "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+                                *(["--window-position=-32000,-32000"] if background else [])]}
             try:
                 exe = navegador.executavel()
                 options["executable_path"] = exe
@@ -645,8 +653,26 @@ class WhatsAppWeb:
             context.on("close", lambda *_: self._context_closed(context))
             self.page = context.pages[0] if context.pages else await context.new_page()
             await self.page.goto(ENDERECO, wait_until="domcontentloaded", timeout=45000)
+            self.loaded = time.monotonic()
             return True
+        # Pagina aberta o dia todo engorda e fica lenta: parada ha um tempo, comeca de novo.
+        if background and self.loaded and time.monotonic() - self.loaded > 6 * 3600 and time.monotonic() - self.used > 120:
+            await self._recomecar()
         return False
+
+    async def _recomecar(self):
+        """Recarrega a pagina; se nem isso ela aceita, abre outro navegador no mesmo perfil."""
+        try:
+            await self.page.goto(ENDERECO, wait_until="domcontentloaded", timeout=30000)
+            self.loaded = time.monotonic()
+        except Exception:
+            context, self.context, self.page = self.context, None, None
+            try:
+                if context is not None:
+                    await asyncio.wait_for(context.close(), 8)
+            except Exception:
+                pass
+            await self._ensure_session(background=True)
 
     async def _connected(self, wait=False):
         if wait:
@@ -689,6 +715,8 @@ class WhatsAppWeb:
             if state and state['autenticado'] and state['principal']:
                 await self.page.evaluate("()=>window.__jarvisZap.ouvir()")
                 return 'sim'
+            if state:
+                await self.page.evaluate("()=>window.__jarvisZap.retomar()")
             # Deslogado de verdade: a pagina oferece o codigo para ler, e continua oferecendo.
             out = out + 1 if state and not state['autenticado'] and await self.page.evaluate("()=>!!document.querySelector('canvas,[data-ref]')") else 0
             if out >= 6:
@@ -701,12 +729,31 @@ class WhatsAppWeb:
             if self.context is None and not PROFILE.exists():
                 raise SemLigacao('O WhatsApp ainda não está ligado. Abra Conexões, WhatsApp, e leia o QR com o celular.')
             await self._ensure_session(background=True)
+            self.used = time.monotonic()
             linked = await self._linked()
+            if linked == 'sem':
+                # Pagina travada ou pela metade: uma volta nova costuma bastar.
+                await self._recomecar()
+                linked = await self._linked()
             if linked == 'nao':
                 raise SemLigacao('O WhatsApp pediu para ler o QR de novo. Abra Conexões, WhatsApp.')
             if linked == 'sem':
                 raise SemDentro(self.last_inside or 'a página não respondeu')
-            return await asyncio.wait_for(self.page.evaluate("([nome,args])=>window.__jarvisZap[nome](...args)", [name, list(args)]), seconds)
+            ask = lambda: asyncio.wait_for(self.page.evaluate("([nome,args])=>window.__jarvisZap[nome](...args)", [name, list(args)]), seconds)
+            try:
+                return await ask()
+            except Exception as error:
+                # So ler se repete sozinho. Um envio que caiu no meio quem confere e o zap.
+                if name in ('enviar', 'arquivo') or not CAIU.search(type(error).__name__ + ' ' + str(error)):
+                    raise
+                print('[WhatsApp] a pagina caiu lendo, tentando de novo:', name, type(error).__name__)
+                if self.context is None or self.page is None or self.page.is_closed():
+                    await self._ensure_session(background=True)
+                else:
+                    await self._recomecar()
+                if await self._linked() != 'sim':
+                    raise
+                return await ask()
 
     def dentro(self, name, *args, seconds=90):
         """Chama uma funcao do WhatsApp por dentro. Erros dizem o que houve, em portugues."""

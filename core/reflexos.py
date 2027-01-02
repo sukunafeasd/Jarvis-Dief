@@ -66,6 +66,11 @@ def entender(text,window=None):
     said=plain(text);words=said.split()
     if not words or len(words)>26:return None
     if despedida(text):return 'encerrar',{}
+    from core import exploracao
+    scene=getattr(window,'_environment',None);there=getattr(scene,'override',None)=='exploration'
+    if there and re.search(r'\b(?:outra|mais uma|conta mais|curiosidade|me conta|fala mais)\b',said) and len(words)<=8 and getattr(scene,'planet',None):return 'eu',{'acao':'curiosidade','valor':scene.planet}
+    target=exploracao.destino(text,there,getattr(scene,'planet',None)) if scene is not None else None
+    if target:return 'eu',{'acao':'modo','valor':target,'_explora':target}
     pins=getattr(window,'_pin_previews',None);pins=pins if isinstance(pins,dict) and pins else None
     if pins and not re.search(r'\bnao\b',said):
         less=bool(tem(words,MENOR,.86) or GRANDE.search(said));more=bool(tem(words,MAIOR,.86) or PEQUENO.search(said))
@@ -96,6 +101,9 @@ def dizer(tool,args,result):
     """Uma frase com o que aconteceu de verdade."""
     if not isinstance(result,dict) or not result.get('ok'):return str((result or {}).get('error') or 'Não consegui fazer isso.')
     join=lambda rows:', '.join(rows[:-1])+' e '+rows[-1] if len(rows)>1 else ''.join(rows);action=args.get('acao')
+    if args.get('_explora') or action=='curiosidade':
+        from core import exploracao
+        return result['curiosidade'] if action=='curiosidade' else exploracao.frase(args['_explora'])
     if action=='fixar':
         bad=result.get('faltou') or {};return 'Fixei '+join([re.sub(r'^(?:(?:o|a|os|as)\s+)','',str(name)) for name in result['fixei']])+'.'+(' '+next(iter(bad.values())) if bad else '')
     if action=='desafixar':return 'Tirei tudo o que estava fixado.' if args.get('nome')=='tudo' else 'Tirei.'

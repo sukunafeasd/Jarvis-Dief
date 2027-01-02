@@ -74,17 +74,20 @@ class ObservatorySettingsTests(unittest.TestCase):
         forge._done(state)
         self.assertEqual(forge.auth.currentData(),'chatgpt');self.assertEqual(forge.model.currentData(),'other-model')
 
-    def test_preview_pauses_health_checks_and_resumes_with_fresh_timeout(self):
-        preview=self.hub.core_preview
-        fake=Mock();fake.failed=False;fake._payload={};fake._health.isActive.return_value=False
-        preview.view=fake
-        with patch.object(preview,'isVisible',return_value=True),patch.object(self.hub,'isMinimized',return_value=False):
-            preview.sync_preview();fake._health.start.assert_called_once_with(1000)
-            self.assertTrue(fake.sync.call_args[0][0]['visible'])
-        with patch.object(preview,'isVisible',return_value=False):
-            preview.sync_preview();fake._health.stop.assert_called_once()
-            self.assertFalse(fake.sync.call_args[0][0]['visible'])
-        preview.view=None
+    def test_preview_only_moves_while_the_page_is_visible(self):
+        preview=self.hub.core_preview;fake=Mock()
+        with patch.object(preview,'view',fake),patch.dict('os.environ',{'QT_QPA_PLATFORM':'xcb'}):
+            with patch.object(preview,'isVisible',return_value=True),patch.object(self.hub,'isMinimized',return_value=False):preview.sync_preview();self.assertTrue(fake.mover.call_args[0][0])
+            with patch.object(preview,'isVisible',return_value=False):preview.sync_preview();self.assertFalse(fake.mover.call_args[0][0])
+
+    def test_recorded_core_shows_up_at_once_and_stops_when_hidden(self):
+        from core.settings_components import NucleoGravado
+        from PyQt6.QtTest import QTest
+        view=NucleoGravado();view.mover(True,False)
+        for _ in range(100):
+            QTest.qWait(20)
+            if view._picture is not None:break
+        self.assertIsNotNone(view._picture);view.mover(False,False);view._worker.join(2);self.assertFalse(view._worker.is_alive());view.deleteLater()
 
     def test_switch_thumb_follows_a_silent_rollback(self):
         toggle=self.hub.panel_sounds_muted

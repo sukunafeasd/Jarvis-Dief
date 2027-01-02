@@ -89,25 +89,17 @@ class ModeRecoveryTests(unittest.IsolatedAsyncioTestCase):
         ForgeController._fail(owner,'Falha sintetica')
         owner.window.on_forge_scene_failure.assert_called_once_with(4)
 
-    async def test_failed_view_is_reloaded_without_recreating_the_project(self):
+    async def test_forja_without_the_3d_scene_explains_itself_and_changes_nothing(self):
         from core.forge_controller import ForgeController
-        owner=NS(view=Mock(),_view_failed=True,_command_serial=7)
-        ForgeController._create_view(owner)
-        owner.view.load.assert_called_once();self.assertFalse(owner._view_failed)
-        self.assertEqual(owner._command_serial,-1)
-        ForgeController._create_view(owner);owner.view.load.assert_called_once()
-
-    async def test_hidden_renderer_failure_does_not_rearrange_the_normal_interface(self):
-        from core.forge_controller import ForgeController
-        owner=NS(active=False,_view_failed=False,_fail=Mock())
-        ForgeController._renderer_failed(owner)
-        self.assertTrue(owner._view_failed);owner._fail.assert_not_called()
+        owner=Mock();owner.active=False;owner._alive_stage.return_value=None
+        ForgeController.request(owner,{'action':'enter'})
+        self.assertFalse(owner._finish.call_args.args[1]['ok']);self.assertIn('cena 3D',owner._finish.call_args.args[1]['error']);owner._ordinary_widgets.assert_not_called()
 
     async def test_camera_waits_for_neural_return_and_ignores_old_completion(self):
         from core.forge_controller import ForgeController
         core=Mock();owner=NS(generation=1,phase='preparing',window=NS(hud=NS(_spatial_core=core,motion_reduced=False),_space_view=None),_take_core=Mock())
         owner._start_travel=lambda settled,token:ForgeController._start_travel(owner,settled,token)
-        ForgeController._begin_travel(owner,True,1)
+        owner.active=True;owner._deadline=float('inf');ForgeController._tick(owner)
         callback=core.page().runJavaScript.call_args.args[1]
         callback(False);self.assertEqual(owner.phase,'preparing');owner._take_core.assert_not_called()
         callback(True);self.assertEqual(owner.phase,'travelling');owner._take_core.assert_called_once()

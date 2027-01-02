@@ -10,6 +10,8 @@ from pathlib import Path
 from core.navegador import navegador
 from core.poder import plain
 
+# Falha da pagina, e nao do pedido: vale tentar de novo.
+TROPECO=re.compile(r'demorou demais|não concluiu|não carregou|não carregaram|closed|Target|Execution context',re.I)
 JS=Path(__file__).resolve().parent/'web'/'rede.js'
 # nome, onde ficam as conversas, e as marcas de cada rede. O que faltar sai pelo desenho.
 REDES={
@@ -77,19 +79,24 @@ async def _abrir(page,key,who):
     return marks,found
 
 
-def _usar(work,seconds=90):return navegador().usar(work,seconds)
+def _usar(key,work,seconds=90,repete=True):
+    """Cada rede tem a propria pagina. Leitura que falha comeca de novo em uma pagina limpa."""
+    try:return navegador().usar(work,seconds,propria=key)
+    except ValueError as error:
+        if not repete or not TROPECO.search(str(error)):raise
+        print('[Redes]',key,'de novo:',str(error)[:90]);navegador().soltar(key);return navegador().usar(work,seconds,propria=key)
 
 
 def conversas(key,limite=20,novas=False):
     async def work(page,_):
         marks=await _entrar(page,key);return await page.evaluate('([c,n])=>__jarvisRede.conversas(c,n)',[marks,limite])
-    rows=_usar(work);return [row for row in rows if row['novas'] or not novas]
+    rows=_usar(key,work);return [row for row in rows if row['novas'] or not novas]
 
 
 def ler(key,who,limite=20):
     async def work(page,_):
         marks,found=await _abrir(page,key,who);data=await page.evaluate('([c,n])=>__jarvisRede.mensagens(c,n)',[marks,limite]);return {**data,**found}
-    data=_usar(work,150)
+    data=_usar(key,work,150)
     if not data['mensagens']:raise ValueError(f"Abri a conversa com {data['nome']} no {REDES[key]['nome']}, mas as mensagens não carregaram.")
     return {'nome':data['nome'],'mensagens':[{'de':'você' if row['minha'] else row['autor'] or data['nome'],'texto':row['texto'],'hora':row['quando']} for row in data['mensagens']],'chegou_no_comeco':data['comeco'],**({'outros_com_nome_parecido':data['outros'][:4]} if data.get('outros') else {})}
 
@@ -107,12 +114,17 @@ def procurar(key,text,who='',limite=20):
     return {'achados':found[:limite],'em':who or f"{len(names)} conversas do {REDES[key]['nome']}"}
 
 
+def _quantas_minhas(rows,text):return sum(1 for row in rows if row.get('minha') and plain(row['texto'])==plain(text))
+
+
 def enviar(key,who,text):
     """Digita, confere o campo, manda e so confirma quando o balao aparece."""
+    went={'mandei':False,'antes':0}
     async def work(page,_):
         marks,found=await _abrir(page,key,who)
         if found.get('outros') and plain(found['nome'])!=plain(who):raise ValueError('Qual delas? '+', '.join([found['nome'],*found['outros'][:4]])+'.')
         if not await page.evaluate('c=>__jarvisRede.campo(c)',marks):raise ValueError(f"Abri {found['nome']}, mas não há campo para escrever nessa conversa.")
+        went['antes']=_quantas_minhas((await page.evaluate('([c,n])=>__jarvisRede.mensagens(c,n)',[marks,6]))['mensagens'],text)
         before=await page.evaluate('([c,t])=>__jarvisRede.quantas(c,t)',[marks,text]);spot=page.locator('[data-jc="1"]').first;await spot.click(timeout=5000);await page.keyboard.press('Control+A');await page.keyboard.press('Backspace')
         for n,part in enumerate(str(text).split('\n')):
             if n:await page.keyboard.press('Shift+Enter')
@@ -121,7 +133,10 @@ def enviar(key,who,text):
         if plain(wrote)!=plain(text):
             await page.keyboard.press('Control+A');await page.keyboard.press('Backspace');await page.keyboard.type(str(text).replace('\n',' '),delay=8);wrote=await page.evaluate('()=>__jarvisRede.escrito()')
             if plain(wrote)!=plain(text):raise ValueError('O campo da conversa não aceitou o texto inteiro. Nada foi enviado.')
-        if await page.evaluate('c=>__jarvisRede.botao(c)',marks):await page.locator('[data-jb="1"]').first.click(timeout=4000)
+        button=await page.evaluate('c=>__jarvisRede.botao(c)',marks);went['mandei']=True
+        if button:
+            try:await page.locator('[data-jb="1"]').first.click(timeout=4000)
+            except Exception:await page.evaluate("()=>document.querySelector('[data-jb=\"1\"]')?.click()")
         else:await page.keyboard.press('Enter')
         for turn in range(24):
             await asyncio.sleep(.4)
@@ -129,4 +144,27 @@ def enviar(key,who,text):
             # O botao pode nao ter pego: com o texto ainda no campo, nada saiu, e Enter e seguro.
             if turn==6 and plain(await page.evaluate('()=>__jarvisRede.escrito()'))==plain(text):await spot.click();await page.keyboard.press('Enter')
         left=plain(await page.evaluate('()=>__jarvisRede.escrito()'))==plain(text);return {'ok':False,'nome':found['nome'],'incerto':not left,'erro':'o texto ficou no campo e não saiu' if left else 'o campo esvaziou, mas não vi a mensagem aparecer na conversa'}
-    return _usar(work,100)
+    for turn in range(2):
+        went.update(mandei=False)
+        try:result=_usar(key,work,100,repete=False)
+        except ValueError as error:
+            if not went['mandei']:
+                # Nada tinha saido ainda: uma pagina limpa resolve a maioria dos tropecos.
+                if turn or not TROPECO.search(str(error)):raise
+                navegador().soltar(key);continue
+            result={'ok':False,'nome':who,'incerto':True,'erro':str(error)}
+        if result['ok'] or not result.get('incerto'):return result
+        # Duvida: abre a conversa de novo, do zero, e ve se a mensagem esta la.
+        there=_esta_la(key,result['nome'],text,went['antes'])
+        if there:return {'ok':True,'nome':result['nome']}
+        if there is None or turn:return result
+    return result
+
+
+def _esta_la(key,who,text,before):
+    """True: a mensagem esta na conversa. False: nao esta. None: nao deu para saber."""
+    async def work(page,_):
+        marks,_found=await _abrir(page,key,who);return (await page.evaluate('([c,n])=>__jarvisRede.mensagens(c,n)',[marks,7]))['mensagens']
+    try:navegador().soltar(key);rows=_usar(key,work,80)
+    except ValueError as error:print('[Redes] conferir:',str(error)[:90]);return None
+    return _quantas_minhas(rows,text)>before if rows else None

@@ -282,7 +282,8 @@ def _save_to_desktop(content: str, origin: str, destination: str) -> str:
 
     try:
         if is_windows():
-            subprocess.Popen(["notepad.exe", str(filepath)])
+            from core.sem_admin import lancar
+            lancar(["notepad.exe", str(filepath)])
         elif is_mac():
             subprocess.Popen(["open", "-t", str(filepath)])
         else:

@@ -44,15 +44,15 @@ class Redes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();cls.env=patch.dict('os.environ',{'DIEF_NAVEGADOR':chromium()});cls.env.start();cls.nav=nav.Navegador(Path(cls.temp.name)/'p');cls.ready=False
-        def usar(work,seconds=90):
-            async def run(page,context):
-                if not cls.ready:
-                    async def serve(route):
-                        key=next((key for key,net in redes.REDES.items() if urlsplit(route.request.url).netloc==urlsplit(net['url']).netloc),None);await route.fulfill(body=SITE.replace('__REDE__',key),content_type='text/html') if key and route.request.resource_type=='document' else await route.abort()
-                    await context.route('**/*',serve);cls.ready=True
-                return await work(page,context)
-            return cls.nav.usar(run,seconds)
-        cls.patches=[patch.object(redes,'_usar',usar),patch.object(redes,'ligadas',return_value=list(redes.REDES)),patch('core.conexoes.ligada',return_value=True)]
+        real=cls.nav._abre
+        async def abre():
+            context=await real()
+            if not cls.ready:
+                async def serve(route):
+                    key=next((key for key,net in redes.REDES.items() if urlsplit(route.request.url).netloc==urlsplit(net['url']).netloc),None);await route.fulfill(body=SITE.replace('__REDE__',key),content_type='text/html') if key and route.request.resource_type=='document' else await route.abort()
+                await context.route('**/*',serve);cls.ready=True
+            return context
+        cls.patches=[patch.object(cls.nav,'_abre',abre),patch.object(nav,'_shared',cls.nav),patch.object(redes,'ligadas',return_value=list(redes.REDES)),patch('core.conexoes.ligada',return_value=True)]
         for item in cls.patches:item.start()
     @classmethod
     def tearDownClass(cls):
@@ -76,9 +76,30 @@ class Redes(unittest.TestCase):
     def test_linkedin(self):self.one('linkedin')
     def test_tiktok(self):self.one('tiktok')
 
+    def js(self,key,code):self.nav.usar(lambda page,_:page.evaluate(code),30,propria=key)
+
     def test_never_claims_what_did_not_appear(self):
-        self.nav.usar(lambda page,_:page.goto(redes.REDES['x']['url']));self.nav.usar(lambda page,_:page.evaluate('()=>{window.__some=1}'));out=redes.enviar('x','Caio','sumiu');self.assertFalse(out['ok']);self.assertTrue(out['incerto'])
-        self.nav.usar(lambda page,_:page.goto('about:blank'))
+        redes.conversas('x',5)
+        with patch.object(redes,'_esta_la',return_value=None):self.js('x','()=>{window.__some=1}');out=redes.enviar('x','Caio','sumiu')
+        self.assertFalse(out['ok']);self.assertTrue(out['incerto']);self.nav.soltar('x')
+
+    def test_doubt_is_solved_by_looking_again(self):
+        """O campo esvaziou e nada apareceu: abre de novo, ve que nao saiu e manda uma vez."""
+        redes.conversas('tiktok',5);self.js('tiktok','()=>{window.__some=1}');out=redes.enviar('tiktok','Caio','agora vai');self.assertTrue(out['ok'],out);self.assertEqual([row['texto'] for row in redes.ler('tiktok','Caio',4)['mensagens']].count('agora vai'),1);self.nav.soltar('tiktok')
+
+    def test_lost_answer_is_not_sent_twice(self):
+        real=redes._usar;count=[]
+        def lost(key,work,seconds=90,repete=True):
+            out=real(key,work,seconds,repete)
+            if not repete:count.append(1);raise ValueError('A página demorou demais para responder.')
+            return out
+        with patch.object(redes,'_usar',lost),patch.object(redes,'_esta_la',return_value=True):out=redes.enviar('linkedin','Caio','cheguei bem')
+        self.assertTrue(out['ok']);self.assertEqual(len(count),1);self.nav.soltar('linkedin')
+
+    def test_networks_do_not_step_on_each_other(self):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(3) as pool:rows=list(pool.map(lambda key:redes.ler(key,'Ana',5)['mensagens'][-1]['texto'],('instagram','x','telegram_web')))
+        self.assertEqual(rows,['me responde']*3);self.assertLessEqual(len(self.nav._proprias),4)   # as tres paradas mais recentes, e a que estiver em uso
 
     def test_finds_an_old_word(self):
         out=self.say('procura praia no telegram da Ana',acao='procurar',fonte='telegram',texto='praia',qual='Ana');self.assertEqual(out['mensagens'][0]['texto'],'a festa da praia foi linda')

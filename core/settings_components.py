@@ -1,5 +1,6 @@
 """Responsive native controls for the observatory settings workspace."""
-from PyQt6.QtCore import Qt, QRect, QRectF, QSize, QEvent, QDateTime, QTimer, QPropertyAnimation, QEasingCurve, pyqtProperty
+from PyQt6.QtCore import Qt, QRect, QRectF, QSize, QEvent, QDateTime, QTimer, QPropertyAnimation, QEasingCurve, pyqtProperty, pyqtSignal
+from PyQt6.QtGui import QPainter
 from PyQt6.QtWidgets import (QWidget, QLabel, QVBoxLayout, QHBoxLayout, QFormLayout,
     QLayout, QWidgetItem, QSizePolicy, QCheckBox)
 from core.hud_glass import PinnedPreviewFrame
@@ -139,75 +140,60 @@ def field_label(title, description='', icon='settings-2'):
     return widget
 
 
+class NucleoGravado(QWidget):
+    """O holograma gravado, na cor do tema. Surge na hora e nao pede uma segunda cena 3D a placa.
+    Os quadros sao abertos em outra linha: a tela principal nao sente."""
+    _quadro=pyqtSignal(object)
+    def __init__(self,parent=None):
+        super().__init__(parent);self._picture=None;self._moving=False;self._reduced=False;self._worker=None;self._quadro.connect(self._show);self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def mover(self,visible,reduced):
+        self._reduced=reduced;self._moving=visible
+        if visible and (self._worker is None or not self._worker.is_alive()):
+            import threading
+            self._worker=threading.Thread(target=self._trabalhar,daemon=True,name='NucleoGravado');self._worker.start()
+
+    def _trabalhar(self):
+        import time
+        from PyQt6.QtGui import QImage
+        from core import light_stage,themes
+        start=time.monotonic()
+        try:stage=light_stage.LightStage()          # um so deste cartao: o da tela principal nao e dividido entre linhas
+        except (OSError,ValueError,KeyError,ImportError):return
+        while self._moving:
+            at=time.monotonic();stage.theme=themes.current();stage.matrix=None if stage.theme['id']=='prime' else light_stage.recolour(stage.theme)
+            image,mode=stage.nucleo(0 if self._reduced else at-start);data=image.tobytes();deep=mode=='RGBA'
+            try:self._quadro.emit(QImage(data,image.width,image.height,image.width*(4 if deep else 3),QImage.Format.Format_RGBA8888 if deep else QImage.Format.Format_RGB888).copy())
+            except RuntimeError:return
+            if self._reduced:return
+            time.sleep(max(.01,1/18-(time.monotonic()-at)))
+
+    def _show(self,picture):self._picture=picture;self.update()
+
+    def paintEvent(self,_):
+        if self._picture is None:return
+        painter=QPainter(self);painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform);side=min(self.width(),self.height());box=QRectF((self.width()-side)/2,(self.height()-side)/2,side,side)
+        # Luz se soma ao cartao; o preto da gravacao desaparece.
+        if not self._picture.hasAlphaChannel():painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
+        painter.drawImage(box,self._picture,QRectF(self._picture.rect()));painter.end()
+
+
 class CorePreview(PinnedPreviewFrame):
-    """Reuse the real core; rendering is suspended outside the profile page."""
+    """O nucleo no cartao do perfil; so se move enquanto a pagina esta a vista."""
     def __init__(self, hub):
-        super().__init__();self.hub=hub;self.view=None;self._creating_view=False;self.setObjectName('corePreview')
+        super().__init__();self.hub=hub;self.setObjectName('corePreview')
         self.setMinimumSize(250,270);self.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Expanding)
         self.layout_box=QVBoxLayout(self);self.layout_box.setContentsMargins(12,12,12,12)
         label=QLabel('JARVIS');label.setObjectName('sectionHeading');label.setAlignment(Qt.AlignmentFlag.AlignCenter);self.layout_box.addWidget(label)
-        self.placeholder=QLabel();self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        from PyQt6.QtGui import QPixmap
-        from pathlib import Path
-        picture=QPixmap(str(Path(__file__).resolve().parents[1]/'config/dief-jarvis.png'))
-        self.placeholder.setPixmap(picture.scaled(230,230,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation))
-        self.layout_box.addWidget(self.placeholder,1)
+        self.view=NucleoGravado(self);self.view.setMinimumSize(180,190);self.view.setMaximumHeight(300);self.view.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Expanding);self.layout_box.addWidget(self.view,1)
         self.caption=QLabel('Núcleo holográfico');self.caption.setObjectName('settingsMeta');self.caption.setAlignment(Qt.AlignmentFlag.AlignCenter);self.layout_box.addWidget(self.caption)
 
-    def showEvent(self,event):
-        super().showEvent(event)
-        import os
-        # Criar a pagina 3D pesa: espera a entrada animada terminar.
-        if self.view is None and os.environ.get('QT_QPA_PLATFORM')!='offscreen':
-            QTimer.singleShot(750,self._erguer)
-        self.sync_preview()
-
-    def _erguer(self):
-        from PyQt6 import sip
-        if sip.isdeleted(self) or not self.isVisible():return
-        if self.view is None and not self._creating_view:
-            try:
-                from core.stage_view import StageView
-                SpatialCoreView=lambda parent:StageView(parent,solo=True)
-            except ImportError:from core.light_core_view import LightCoreView as SpatialCoreView
-            # Creating WebEngine may process a nested show event before returning.
-            self._creating_view=True
-            try:
-                self.view=SpatialCoreView(self);self.view.setMinimumSize(180,190);self.view.setMaximumHeight(300)
-                self.view.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Ignored)
-                self.layout_box.insertWidget(1,self.view,1);self.placeholder.hide()
-                self.view.sync_environment({'staging':False})
-                self.view.unavailable.connect(self.placeholder.show)
-            finally:self._creating_view=False
-        self.sync_preview()
-
     def sync_preview(self):
-        if not self.view:return
-        visible=self.isVisible() and not self.hub.isMinimized()
-        self.view.sync({'phase':'idle','color':getattr(self.hub,'selected_color','#ff303b'),
-            'visible':visible,'motion':'reduced' if self.hub._config().get('reduce_motion') else 'full'})
-        if visible and not self.view.failed:
-            if hasattr(self.view,'_health') and not self.view._health.isActive():
-                import time
-                self.view._created=time.monotonic()
-                self.view._health.start(1000)
-        elif hasattr(self.view,'_health'):self.view._health.stop()
+        import os
+        self.view.mover(self.isVisible() and not self.hub.isMinimized() and os.environ.get('QT_QPA_PLATFORM')!='offscreen',bool(self.hub._config().get('reduce_motion')))
 
-    def hideEvent(self,event):
-        if self.view:
-            self.view.sync({**self.view._payload,'visible':False})
-            if hasattr(self.view,'_health'):self.view._health.stop()
-        super().hideEvent(event)
-
-    def closeEvent(self,event):
-        if self.view:self.view.close()
-        super().closeEvent(event)
-
-    def eventFilter(self,watched,event):
-        result=super().eventFilter(watched,event)
-        if watched is self._motion_window and event.type()==QEvent.Type.WindowStateChange:self.sync_preview()
-        return result
-
+    def showEvent(self,event):super().showEvent(event);self.sync_preview()
+    def hideEvent(self,event):self.view.mover(False,False);super().hideEvent(event)
 
 class RailClock(QLabel):
     def __init__(self,parent=None):

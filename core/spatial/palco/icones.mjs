@@ -84,6 +84,7 @@ export class Manifestations{
   measure(id,value){const i=this.items.get(id);if(!i)return;const [strong,span]=i.label.children;if(i.label.dataset.valor!=='sim'){span.textContent=strong.textContent;i.label.dataset.valor='sim';}strong.textContent=value;i.uniforms.uPulse.value=.8;i.life=Math.max(i.life||0,i.age+4.2);}
   hide(id){const i=this.items.get(id);if(i&&!i.leaving){i.leaving=true;this.palco.holo.life.done(id);this.arrange();}}
   clear(){for(const id of this.items.keys())this.hide(id);}
+  sumir(id){const i=this.items.get(id);if(!i)return;this.root.remove(i.group,i.beam);i.halo.material.dispose();i.body.material.dispose();i.base.geometry.dispose();i.base.material.dispose();i.beam.geometry.dispose();i.beam.material.dispose();i.label.remove();this.items.delete(id);}
   step(dt){
     this.time+=dt;const {palco}=this,core=palco.holo.root,tones=palco.toned||palco.tint,wide=clamp(palco.camera.aspect/1.6,.55,1.12),v=new THREE.Vector3();
     for(const [id,i] of [...this.items]){
@@ -92,7 +93,7 @@ export class Manifestations{
       v.set(p.x*wide+(i.fixed?0:core.position.x*.6),p.y+(i.fixed?0:core.position.y*.6)+Math.sin(this.time*.9+i.spin)*.05,p.z);i.at.lerp(v,1-Math.exp(-3.2*dt));i.group.position.copy(i.at);i.body.rotation.set(Math.sin(this.time*.6+i.spin)*.10,Math.sin(this.time*.7+i.spin)*.62+(1-i.build)*2.4,0);i.halo.material.uniforms;i.halo.rotation.z=-this.time*.12;
       u.uFrom.value.copy(v.copy(i.at).sub(core.position).normalize().multiplyScalar(1.35*core.scale.x)).add(core.position);u.uTo.value.copy(i.at);u.uFlow.value=damp(u.uFlow.value,i.state==='working'?1.6:.55,3,dt);
       v.copy(i.at);v.y-=1.16*i.scale;v.project(palco.camera);i.label.style.transform=`translate(-50%,0) translate(${((v.x*.5+.5)*innerWidth).toFixed(1)}px,${((.5-v.y*.5)*innerHeight).toFixed(1)}px)`;i.label.style.opacity=clamp(i.build*1.6-.6).toFixed(2);
-      if(i.leaving&&i.build<=0){this.root.remove(i.group,i.beam);i.halo.material.dispose();i.body.material.dispose();i.base.geometry.dispose();i.base.material.dispose();i.beam.geometry.dispose();i.beam.material.dispose();i.label.remove();this.items.delete(id);}
+      if(i.leaving&&i.build<=0)this.sumir(id);
     }
   }
 }

@@ -20,12 +20,20 @@ class Bloco:
 class Entrada(QWidget):
     """Camada por cima da tela enquanto os blocos chegam. Some sozinha."""
     def __init__(self,host):
-        super().__init__(host);self.blocos=[];self.fundo=None;self.duracao=.46;self._at=0.;self.ao_fim=None
+        super().__init__(host);self.blocos=[];self.fundo=None;self.antes=None;self.saida=False;self.duracao=.46;self._at=0.;self.ao_fim=None
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents);self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         self.relogio=QTimer(self);self.relogio.setTimerType(Qt.TimerType.PreciseTimer);self.relogio.setInterval(15);self.relogio.timeout.connect(self._passo);self.hide()
 
-    def tocar(self,area,fundo,blocos,duracao=.46,ao_fim=None):
-        self.acabar();self.blocos=blocos;self.fundo=fundo;self.duracao=duracao;self.ao_fim=ao_fim;self.setGeometry(area);self._at=time.perf_counter();self.show();self.raise_();self.relogio.start()
+    def cobrir(self,area,antes):
+        """Ja na frente, com a imagem do que estava na tela: a janela nova surge sem nenhum salto."""
+        self.acabar();self.antes=antes;self.setGeometry(area);self._at=time.perf_counter();self.show();self.raise_()
+
+    def sair(self,antes,ao_fim,duracao=.16):
+        """O caminho de volta: o que esta atras reaparece por cima da tela."""
+        self.acabar();self.antes=antes;self.saida=True;self.duracao=duracao;self.ao_fim=ao_fim;self.fundo=self.parentWidget().grab();self.setGeometry(self.parentWidget().rect());self._at=time.perf_counter();self.show();self.raise_();self.relogio.start()
+
+    def tocar(self,area,fundo,blocos,duracao=.46,ao_fim=None,antes=None):
+        self.acabar();self.antes=antes;self.blocos=blocos;self.fundo=fundo;self.duracao=duracao;self.ao_fim=ao_fim;self.setGeometry(area);self._at=time.perf_counter();self.show();self.raise_();self.relogio.start()
 
     def agora(self):return time.perf_counter()-self._at
     def _passo(self):
@@ -33,14 +41,24 @@ class Entrada(QWidget):
         else:self.update()
 
     def acabar(self):
-        if not self.relogio.isActive():return
-        self.relogio.stop();self.hide();self.blocos=[];self.fundo=None;work,self.ao_fim=self.ao_fim,None
+        if not self.relogio.isActive():
+            if self.antes is not None:self.hide();self.antes=None
+            return
+        # Na saida a imagem fica ate a janela fechar: soltar antes mostraria a tela de novo por um quadro.
+        leaving,self.saida=self.saida,False;self.relogio.stop();self.blocos=[]
+        if not leaving:self.hide();self.fundo=None;self.antes=None
+        work,self.ao_fim=self.ao_fim,None
         if work:work()
 
     def paintEvent(self,_):
-        painter=QPainter(self)
-        if self.fundo is not None:painter.drawPixmap(QPointF(0,0),self.fundo)
-        now=self.agora()
+        painter=QPainter(self);now=self.agora();box=QRectF(self.rect())
+        if self.antes is not None:
+            # A imagem de antes embaixo; a tela nova clareia por cima (ou o contrario, na saida).
+            part=min(1.,now/(self.duracao if self.saida else .19)) if self.relogio.isActive() else 0. if not self.saida else 1.
+            below,above=(self.fundo,self.antes) if self.saida else (self.antes,self.fundo)
+            if below is not None:painter.drawPixmap(box,below,QRectF(below.rect()))
+            if above is not None and part>0:painter.setOpacity(part);painter.drawPixmap(box if self.saida else QRectF(QPointF(0,0),above.deviceIndependentSize()),above,QRectF(above.rect()));painter.setOpacity(1.)
+        elif self.fundo is not None:painter.drawPixmap(QPointF(0,0),self.fundo)
         for item in self.blocos:
             part=max(0.,min(1.,(now-item.atraso)/self.duracao))
             if not part:continue

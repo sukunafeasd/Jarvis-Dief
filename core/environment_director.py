@@ -73,7 +73,7 @@ class EnvironmentDirector:
 
     def command(self, value):
         value = normalized(value)
-        if value in ('auto', 'voltar', 'volta', 'normal', 'assistant', 'assistente'):
+        if value in ('auto', 'voltar', 'volta', 'normal', 'sair', 'assistant', 'assistente'):
             self.override = None
             self.planet = None
         elif value in MODE_ALIASES or value in MODES:

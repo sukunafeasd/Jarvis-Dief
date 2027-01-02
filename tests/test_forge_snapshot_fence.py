@@ -64,11 +64,10 @@ class RuntimeFenceTests(unittest.TestCase):
                 return {'accepted':True}
             old=runtime.snapshot()
             old.update(phase='ready',preview_validation='passed',preview_url='http://127.0.0.1:1111/old',turn_id='old-turn')
-            token=object();callback=Mock();page=Mock()
+            token=object();callback=Mock();scene=Mock()
             controller=NS(phase='ready',generation=1,_polling=token,_snapshot={},
                 window=NS(_forge_runtime=runtime,on_forge_snapshot=callback),
-                interceptor=NS(preview_port=None),_validating=None,_validated_revisions=set(),
-                view=NS(page=lambda:page),_signature='')
+                preview=None,_scene=scene,_validating=None,_validated_revisions=set(),_signature='')
             try:
                 with patch.object(runtime,'_command',work),ThreadPoolExecutor(max_workers=1) as pool:
                     future=pool.submit(runtime.command,'steer',prompt='Novo pedido')
@@ -81,7 +80,7 @@ class RuntimeFenceTests(unittest.TestCase):
                         ForgeController._update(controller,{'poll_token':token,'generation':1,'snapshot':old})
                         self.assertEqual(controller._snapshot,{})
                         self.assertFalse(controller._polling)
-                        callback.assert_not_called();page.runJavaScript.assert_not_called()
+                        callback.assert_not_called();scene.assert_not_called()
                     finally:release.set()
                     self.assertTrue(future.result(timeout=3)['accepted'])
                 current=runtime.snapshot()
@@ -89,7 +88,7 @@ class RuntimeFenceTests(unittest.TestCase):
                 self.assertTrue(snapshot_current(current,runtime))
                 ForgeController._update(controller,current)
                 self.assertEqual(controller._snapshot['turn_id'],'new-turn')
-                callback.assert_called_once()
+                callback.assert_called_once();scene.assert_called_once()
             finally:release.set();runtime.close()
 
     def test_new_pending_command_does_not_report_previous_preview_completed(self):

@@ -31,6 +31,7 @@ _a('fim','Quando uma tarefa termina','Avisos','circle-check','',(('voz','Conta e
 _a('no_celular','Mandar avisos ao celular','Avisos','smartphone','Precisa da conexão Avisos no celular.',(('longe','Quando eu não estiver no computador'),('sempre','Sempre'),('nao','Nunca')),'longe',('avisos no celular',))
 _a('pc','Cuidar do computador','Avisos','heart-pulse','Avisa bateria baixa, disco cheio e calor demais.',(('sim','Avisar'),('nao','Não avisar')),'sim',('cuidar do computador','aviso de bateria','aviso de disco'))
 _a('bom_dia','Resumo do dia no horário','Avisos','sunrise','Fala agenda, clima e mensagens, com o Jarvis aberto.',(('nao','Não'),('06:30','6h30'),('07:00','7h'),('08:00','8h'),('09:00','9h')),'nao',('resumo do dia','bom dia'))
+_a('entrada','Abertura','Holograma e Astral','play','A chegada da sua conta, o nascimento dele e a trilha. Um clique pula.',(('completa','Inteira, sempre'),('primeira','Inteira na primeira do dia'),('curta','Curta')),'completa',('abertura','entrada','animacao de abertura'))
 _a('vida','Vida no Astral','Holograma e Astral','orbit','O quanto ele se mexe sozinho.',(('calma','Calmo'),('normal','Normal'),('agitada','Animado')),'normal',('vida','astral calmo','astral animado'))
 _a('jogo','Em jogo ou vídeo em tela cheia','Holograma e Astral','gamepad-2','',(('some','Some e fica ouvindo'),('canto','Vai para um canto'),('fica','Fica onde está')),'canto',('tela cheia','jogando'))
 _a('icones','Ícones 3D na conversa','Holograma e Astral','sparkles','Um símbolo flutua quando o assunto pede.',(('sim','Mostrar'),('nao','Não mostrar')),'sim',('icones','icones 3d'))
@@ -71,7 +72,7 @@ def opcoes(key):
     """As escolhas de agora: cerebro mostra so o que a pessoa ligou."""
     if key!='cerebro':return AJUSTES[key]['opcoes']
     from core import conexoes
-    return (('gemini','Gemini'),)+tuple((name,item['nome']) for name,item in conexoes.CATALOGO.items() if item.get('cerebro') and conexoes.estado(name)['estado']=='ligada')   # so o que ja se sabe: a tela nao espera a rede
+    return (('gemini','Gemini, e as outras cobrem'),)+tuple((name,item['nome']) for name,item in conexoes.CATALOGO.items() if item.get('cerebro') and conexoes.estado(name)['estado']=='ligada')   # so o que ja se sabe: a tela nao espera a rede
 
 
 def rotulo(key,value=None):

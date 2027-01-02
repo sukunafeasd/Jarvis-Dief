@@ -43,23 +43,26 @@ def tools(declared):
 
 
 def ask(messages,functions,key=None,post=None,resting=None):
-    """Uma pergunta ao modelo, descendo a escada quando um esta sem cota ou lento."""
+    """Uma pergunta ao modelo. Quem esta sem cota ou lento passa a vez para a proxima IA ligada."""
+    from core.servicos import cerebros
     if post is None:
         import requests
         post=requests.post
     if key is None:
-        from core.servicos import cerebros
-        routes=cerebros.rotas()
+        routes=cerebros.rotas(any(isinstance(item.get('content'),list) and any(part.get('type')=='image_url' for part in item['content']) for item in messages))
     else:routes=[(URL,{'Authorization':'Bearer '+str(key)},model,{} if 'lite' in model else {'reasoning_effort':'low'}) for model in MODELOS]
     if not routes:raise PermissionError('Nenhum cérebro ligado para tarefas longas. Ligue a IA em Configurações.')
-    resting={} if resting is None else resting;last='sem resposta';refused=set()
+    resting={} if resting is None else resting;last='sem resposta';refused=set();many=len({route[0] for route in routes})>1
     for turn in range(3):
         for url,headers,model,extra in routes:
-            if resting.get(model,0)>time.monotonic() or url in refused:continue
-            try:answer=post(url,headers=headers,json={'model':model,'messages':messages,**({'tools':functions} if functions else {}),**extra},timeout=24 if url==URL else 75)
-            except Exception as error:last=type(error).__name__;resting[model]=time.monotonic()+20;continue
+            if resting.get(model,0)>time.monotonic() or url in refused or many and turn<2 and cerebros.descansando(url,model):continue
+            try:answer=post(url,headers=headers,json={'model':model,'messages':messages,**({'tools':functions} if functions else {}),**extra},timeout=24 if url==URL else 45)
+            except Exception as error:last=type(error).__name__;resting[model]=time.monotonic()+20;cerebros.descansar(url,model,20);continue
             if answer.status_code==200:
-                choice=(answer.json().get('choices') or [{}])[0].get('message') or {}
+                try:choice=(answer.json().get('choices') or [{}])[0].get('message') or {}
+                except ValueError:choice={}
+                # Alguns modelos contam o raciocinio junto da resposta.
+                if isinstance(choice.get('content'),str) and '</think>' in choice['content']:choice={**choice,'content':choice['content'].rsplit('</think>',1)[1].strip()}
                 if choice.get('tool_calls') or choice.get('content'):return choice
                 last='resposta vazia';continue
             last=f'{answer.status_code} {answer.text[:160]}'
@@ -67,7 +70,7 @@ def ask(messages,functions,key=None,post=None,resting=None):
                 refused.add(url)
                 if all(route[0] in refused for route in routes):raise PermissionError('A chave da IA não foi aceita para tarefas longas.')
                 continue
-            resting[model]=time.monotonic()+(300 if answer.status_code==404 else 9 if answer.status_code==429 else 15)
+            pause=300 if answer.status_code==404 else 21600 if answer.status_code==402 else cerebros.quanto(answer) if answer.status_code==429 else 15;resting[model]=time.monotonic()+min(pause,9 if answer.status_code==429 and not many else pause);cerebros.descansar(url,model,pause)
         time.sleep(2+turn*3)
     raise ConnectionError('O modelo não respondeu: '+last)
 

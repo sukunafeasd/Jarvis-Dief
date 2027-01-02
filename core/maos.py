@@ -115,9 +115,9 @@ def spot(text,monitor):
     return round(monitor[0]+x*(width-1)),round(monitor[1]+y*(height-1))
 
 
-def locate(text,seen=None):
-    """(x, y, elemento, cena). Usa o ultimo olhar se ainda vale; senao olha de novo."""
-    from core import olhos
+def mirar(text,seen=None,para='',dito='',mexe=True):
+    """(x, y, tiro, cena). Usa o ultimo olhar se ainda vale; senao olha de novo."""
+    from core import mira,olhos
     scene=olhos.last();fresh=scene and time.monotonic()-scene.at<240 and not scene.own
     if not str(text or '').strip():raise ValueError('Diga o alvo: o número do olhar ou o texto do botão.')
     position=spot(text,scene.monitor if fresh else (0,0,1,1))
@@ -129,17 +129,23 @@ def locate(text,seen=None):
     if number:
         item,_=olhos.find(text,scene)
         if item is None:raise ValueError(f'Não há item {text} no último olhar.')
-        item=still_there(item,scene);return (*item.center,item,scene)
+        item=still_there(item,scene);return (*item.center,mira.Tiro(item,porque='foi o número escolhido',como='numero'),scene)
     # Por texto a tela e lida na hora: pode ter mudado desde o ultimo olhar. A janela da
-    # frente acabou de ser lida; se o nome esta nela, nao precisa olhar o resto.
+    # frente acabou de ser lida; se ela resolve, nao precisa olhar o resto.
     if seen is not None and seen.elements:
-        item,similar=olhos.find(text,seen)
-        if item is not None and olhos.sure(text,item):return (*item.center,item,seen)
-    scene=olhos.observe();item,similar=olhos.find(text,scene)
-    if item is None:
-        item,instead=olhos.apontar(text,scene)
-        if item is None:raise ValueError(f'Não achei "{text}" na tela.'+(' Parecidos: '+', '.join(similar)+'.' if similar else f' Vejo: {instead}.' if instead else ' Use olhar para ver o que há.'))
-    return (*item.center,item,scene)
+        intent,rest=mira.intencao(text,para,dito)
+        if intent in ('','abrir'):
+            item,_=olhos.find(text,seen)
+            if item is not None and olhos.sure(text,item):return (*item.center,mira.Tiro(item,porque='tem exatamente esse nome',intencao=intent),seen)
+        elif shot:=mira.pelos_controles(intent,rest,seen):return (*shot.item.center,shot,seen)
+    scene=seen if seen is not None and seen.image is not None and time.monotonic()-seen.at<2.5 else olhos.observe();shot,similar,instead=mira.resolver(text,scene,para,dito,mexe)
+    if shot is None:raise ValueError(f'Não achei "{text}" na tela.'+(' Parecidos: '+', '.join(similar)+'.' if similar else f' Vejo: {instead}.' if instead else ' Use olhar para ver o que há.'))
+    return (*shot.item.center,shot,scene)
+
+
+def locate(text,seen=None,para='',dito=''):
+    """(x, y, elemento, cena), para quem so precisa do lugar."""
+    x,y,shot,scene=mirar(text,seen,para,dito);return x,y,shot.item if shot is not None else None,scene
 
 
 def still_there(item,scene):
@@ -168,7 +174,29 @@ def changes(before,seconds=1.6):
     if new:out['apareceu']=new[:14]
     if gone and (new or title!=before['title']):out['sumiu']=gone[:6]
     if not out:out['nota']='Nada visível mudou. Se esperava mudança, use olhar para conferir.'
-    return out
+    _depois['cena']=after;return out
+
+
+_depois={'cena':None}
+
+
+def _insistir(shot,scene,player,before,seen,picture,point):
+    """O clique pegou? Se o que se queria nao aconteceu, tenta o segundo jeito, uma vez so."""
+    from core import mira
+    intent=shot.intencao;rest=mira.intencao(shot.ancora.name if shot.ancora else '','','')[1] if shot.ancora else ''
+    diff=mira.mudou(picture,mira.retrato(point));still='nota' in seen and (diff is None or diff<.0015)
+    if 'nota' in seen and not still:seen.pop('nota');seen['mudou']='a imagem da tela mudou'
+    if intent in mira.SEM_VOLTA or not intent:return seen
+    after=_depois['cena'];again=None
+    if intent=='tocar' and not still and after is not None and mira.cumpriu('tocar',rest,after) is None and ('janela_agora' in seen or len(seen.get('apareceu') or ())>5):
+        # Abriu a pagina da musica em vez de tocar: o play esta nela.
+        again=mira.pelos_controles('tocar','',after)
+    elif still and shot.gesto=='clicar' and intent=='tocar' and shot.ancora is not None:again=mira.Tiro(shot.ancora,'duplo_clique','o botão não respondeu',intencao=intent)
+    elif still and scene.image is not None:
+        again,_=mira.olhando(f'{intent} {shot.item.name}. Clicar em "{shot.item.name}" não fez nada: o lugar certo é outro.',scene)
+        if again and abs(again.item.center[0]-point[0])+abs(again.item.center[1]-point[1])<14:again=None
+    if again is None:return seen
+    _show(player,again.item,again.item.center);click(*again.item.center,times=2 if again.gesto=='duplo_clique' else 1);more=changes(before,1.4);return {**more,'segunda_tentativa':(again.item.name or 'outro ponto')+': '+again.porque}
 
 
 def comando(p,player=None):
@@ -191,12 +219,17 @@ def comando(p,player=None):
             moved=presenca.clear(player,(x,y));move(x,y);amount=int((re.search(r'\d+',text) or [5])[0]);where=plain(text)
             scroll(min(60,amount)*(1 if 'cima' in where or 'topo' in where else -1) if 'direita' not in where and 'esquerda' not in where else min(60,amount)*(1 if 'direita' in where else -1),'direita' in where or 'esquerda' in where)
             return {'ok':True,'feito':'rolei',**({'aviso':moved} if moved else {}),**changes(before,.6)}
+        shot=None;picture=None
         if action=='escrever' and not p.get('alvo'):item=None;x=y=None
         else:
-            x,y,item,scene=locate(p.get('alvo'),scene);moved=presenca.clear(player,(x,y))
+            from core import poder
+            x,y,shot,scene=mirar(p.get('alvo'),scene,str(p.get('para') or ''),poder.texto());item=shot.item if shot is not None else None;moved=presenca.clear(player,(x,y))
             if item is not None and item.window and scene.front and item.window==scene.front['handle']:front(item.window)
             _show(player,item,(x,y))
         name=item.name if item is not None and item.name else 'o ponto indicado'
+        if action=='clicar' and shot is not None:
+            from core import mira
+            action=shot.gesto;picture=mira.retrato((x,y))
         if action in ('clicar','duplo_clique','clique_direito'):click(x,y,'right' if action=='clique_direito' else 'left',2 if action=='duplo_clique' else 1);done='cliquei em '+name
         elif action=='passar_mouse':move(x,y,12);done='parei o mouse em '+name
         elif action=='arrastar':
@@ -212,7 +245,8 @@ def comando(p,player=None):
         else:raise ValueError('Ação desconhecida.')
         seen=changes(before,.5 if action in ('escrever','passar_mouse') and not p.get('enter') else 1.6)
         if action in ('escrever','passar_mouse') and not p.get('enter'):seen.pop('nota',None)
-        return {'ok':True,'feito':done,**({'aviso':moved} if moved else {}),**seen}
+        if shot is not None and action in ('clicar','duplo_clique') and p.get('acao','clicar')=='clicar':seen=_insistir(shot,scene,player,before,seen,picture,(x,y))
+        return {'ok':True,'feito':done,**({'porque':shot.porque} if shot is not None and shot.porque and shot.como!='numero' else {}),**({'aviso':moved} if moved else {}),**seen}
     except (ValueError,OSError) as error:return {'ok':False,'error':str(error)}
     except Exception as error:
         from core import erros

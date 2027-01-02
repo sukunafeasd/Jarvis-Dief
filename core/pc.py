@@ -330,6 +330,25 @@ def _match_windows(name):
     return rows
 
 
+def minimizadas(name):
+    """Janelas deste programa que estao so na barra de tarefas: existem, mas ninguem as ve."""
+    if not WINDOWS:return []
+    import ctypes
+    import psutil
+    from ctypes import wintypes
+    wanted=plain(name);process=PROCESSES.get(wanted,wanted).replace(' ','');user=ctypes.windll.user32;rows=[]
+    @ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
+    def visit(handle,_):
+        target=wintypes.HWND(handle);size=user.GetWindowTextLengthW(target)
+        if not size or not user.IsWindowVisible(target) or not user.IsIconic(target):return True
+        pid=wintypes.DWORD();user.GetWindowThreadProcessId(target,ctypes.byref(pid));text=ctypes.create_unicode_buffer(size+1);user.GetWindowTextW(target,text,size+1)
+        try:app=plain(Path(psutil.Process(pid.value).name()).stem).replace(' ','')
+        except psutil.Error:app=''
+        if app and (app==process or len(process)>3 and (process in app or app in process)) or wanted and f' {wanted} ' in f' {plain(text.value)} ':rows.append({'handle':handle,'title':text.value,'app':app,'pid':pid.value})
+        return True
+    user.EnumWindows(visit,0);return rows
+
+
 def _await_window(before,name,seconds=5):
     until=time.monotonic()+seconds
     while time.monotonic()<until:
@@ -383,7 +402,7 @@ def _close(name):
     if plain(name) in ('aba','guia','esta aba','essa aba'):
         from core.maos import comando
         return comando({'acao':'tecla','texto':'ctrl+w'})
-    rows=_match_windows(name) if plain(name) not in ('janela','esta janela','essa janela','janela da frente') else _windows()[:1]
+    rows=_match_windows(name) or minimizadas(name) if plain(name) not in ('janela','esta janela','essa janela','janela da frente') else _windows()[:1]
     if not rows:raise ValueError(f'Não há janela de "{name}" aberta. Se for um processo sem janela, use encerrar.')
     import ctypes
     user=ctypes.windll.user32
@@ -480,7 +499,7 @@ def _install(name,action='install'):
 def _arrange(action,name,where=''):
     import ctypes
     from ctypes import wintypes
-    rows=_match_windows(name) if name else _windows()[:1]
+    rows=_match_windows(name) or minimizadas(name) if name else _windows()[:1]
     if not rows:raise ValueError(f'Não há janela de "{name}" aberta.')
     user=ctypes.windll.user32;handle=rows[0]['handle']
     if action in ('maximizar','minimizar','restaurar'):user.ShowWindow(handle,{'maximizar':3,'minimizar':6,'restaurar':9}[action])

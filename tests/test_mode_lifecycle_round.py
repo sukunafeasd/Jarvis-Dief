@@ -8,8 +8,7 @@ import test_scene
 class StaleForgeTests(unittest.TestCase):
     def test_delayed_validation_worker_does_not_start_browser_after_exit(self):
         owner=SimpleNamespace(phase='ready',generation=1,_validating=None,_validated_revisions=set(),
-            window=SimpleNamespace(_forge_runtime=Mock()),interceptor=SimpleNamespace(preview_port=None),
-            view=None,validation_ready=Mock())
+            window=SimpleNamespace(_forge_runtime=Mock()),preview=None,_signature='',_scene=Mock(),validation_ready=Mock())
         with patch('core.forge_controller.threading.Thread') as thread:
             ForgeController._update(owner,{'phase':'idle','project':{'id':'project'},
                 'candidate_revision':'r','candidate_preview_url':'http://127.0.0.1:8001/candidate'})

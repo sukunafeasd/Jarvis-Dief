@@ -102,17 +102,17 @@ class Conectar(Base):
         Falso.recusar=False;self.assertEqual(conexoes.testar('todoist'),'Dief');self.assertEqual(conexoes.estado('todoist')['estado'],'ligada')
 
     def test_brains_pick_a_chat_model_of_the_account(self):
-        with patch.dict(cerebros.PROVEDORES,{'openai':('OpenAI',self.url,'','',cerebros.PROVEDORES['openai'][4])}):
+        with patch.dict(cerebros.PROVEDORES,{'openai':{**cerebros.PROVEDORES['openai'],'url':self.url}}):
             self.assertEqual(conexoes.ligar('openai',{'token':'sk-'+'a'*30}),'gpt-5.2')
             from core import ajustes
             with patch.object(ajustes,'_config',lambda:{'aj_cerebro':'openai'}),patch.object(cerebros,'escolhido',lambda:'openai'),patch('core.gemini.api_key',lambda:'k'):routes=cerebros.rotas()
-            self.assertEqual(routes[0][2],'gpt-5.2');self.assertIn('generativelanguage',routes[1][0])
+            self.assertEqual(routes[0][2],'gpt-5.2');self.assertEqual(routes[1][2],'gpt-5-mini');self.assertTrue(any('generativelanguage' in row[0] for row in routes))
 
     def test_every_connection_has_what_the_page_needs(self):
         from core.ui_assets import ROOT
         for item in conexoes.CATALOGO.values():
             self.assertTrue((ROOT/(item['icone']+'.svg')).is_file(),item['icone']);self.assertIn(item['categoria'],conexoes.CATEGORIAS);self.assertTrue(item['id'] in conexoes.LIGAR or item['jeito'] in conexoes.LIGAR,item['id'])
-            if item['jeito'] in ('chave','senha'):self.assertTrue(item['link'].startswith('https://'));re.compile(item['padrao'])
+            if item['jeito'] in ('chave','senha'):self.assertTrue(item['link'].startswith('https://'));re.compile(item.get('padrao',''))
             if item['jeito']=='janela':
                 from core.navegador import SITES
                 self.assertIn(item['id'],SITES)

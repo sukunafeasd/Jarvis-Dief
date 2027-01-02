@@ -1,6 +1,8 @@
 // Entrada do Jarvis: a moldura do login do Painel Dief e a sequencia de
 // despertar do holograma. Nenhuma senha passa por aqui.
 import {ICONES} from './dados.mjs';
+import {Despertar} from './despertar.mjs';
+import {som} from './som.mjs';
 const svg=n=>`<svg viewBox="0 0 24 24" aria-hidden="true">${ICONES[n]?.corpo||''}</svg>`;
 const safe=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 let serial=0;
@@ -21,10 +23,11 @@ export class Entry{
     this.palco=palco;this.root=document.createElement('div');this.root.className='entrada';this.root.innerHTML=`<h2>Entra no teu <b>universo</b></h2><div class="cartao" role="dialog" aria-labelledby="entrada-titulo"><header><img src="./palco/img/painel-dief.png" alt=""><div><h1 id="entrada-titulo">Jarvis</h1><p>Conta do Painel Dief</p></div></header><section></section></div>`;
     this.hello=document.createElement('div');this.hello.className='saudacao';this.hello.setAttribute('role','status');host.append(this.root,this.hello);this.title=this.root.querySelector('h2');this.card=this.root.querySelector('.cartao');this.section=this.root.querySelector('section');this.open=false;this.data={};this.queue=[];
     this.root.addEventListener('click',e=>{const b=e.target.closest('[data-acao]');if(b)avisar(b.dataset.acao,b.dataset.valor||'');});
-    palco.hooks.push(dt=>this.step(dt));
+    this.cena=new Despertar(palco,host,this);palco.hooks.push(dt=>this.step(dt));palco.som=som;
   }
   show(tela='sair',data={}){
     if(!this.seen){this.seen=true;const {rig,holo}=this.palco;if(rig.reveal<1&&this.palco.state.motion!=='reduced'){rig.worldGain=0;rig.worldTarget=1;holo.assembly=0;holo.assemblySpeed=1.1;this.palco.pulse(1);}rig.reveal=1;}
+    if(tela==='abrindo'||tela==='site'||tela==='erro'||tela==='bloqueada'){if(som.agora?.nome!=='espera')som.tocar('espera',{ganho:.55,entrada:2.4}).catch(()=>{});}else if(som.agora?.nome==='espera')som.parar(1.4);
     this.data={...this.data,...data};const view=(TELAS[tela]||TELAS.abrindo)(this.data);this.tela=tela;this.open=true;this.root.dataset.aberta='sim';this.root.dataset.tela=tela;this.title.innerHTML=(tela==='reconhecendo'||tela==='trocando')&&this.data.pessoa?.nome?`Oi, <b>${safe(this.data.pessoa.nome.split(' ')[0])}</b>`:this.data.motivo?`${safe(this.data.motivo)}<small>Entre de novo para continuar de onde parou.</small>`:'Entra no teu <b>universo</b>';
     if(view){this.section.replaceWith(this.section=document.createElement('section'));this.section.innerHTML=`<div class="estado"><span>${view.estado}</span>${svg(view.icone)}</div><p class="texto">${safe(view.texto)}</p>${view.corpo}`;}
     const {rig,holo}=this.palco;rig.targetX=innerWidth>980?-1.75:0;rig.targetY=innerWidth>980?.28:.9;rig.targetScale=innerWidth>980?.86:.6;holo.assemblyTarget=1;rig.reveal=1;
@@ -42,24 +45,21 @@ export class Entry{
   aside(on){const {rig,holo}=this.palco;if(!on){this.hide();return;}this.open=false;delete this.root.dataset.aberta;if(holo.form!=='nucleo')holo.become('nucleo',{seconds:1.3});this.palco.state.phase='idle';rig.reveal=1;holo.assemblyTarget=1;rig.targetX=innerWidth>980?-1.85:0;rig.targetY=.1;rig.targetScale=innerWidth>980?.9:.55;this.side=true;}
   say(text,seconds=2.6){this.hello.innerHTML=[...String(text)].map((c,i)=>`<span style="--i:${i}">${c===' '?'&nbsp;':safe(c)}</span>`).join('');this.hello.dataset.on='';void this.hello.offsetWidth;this.hello.dataset.on='sim';this.after(seconds,()=>{this.hello.dataset.on='fim';});}
   after(seconds,run){this.queue.push({at:seconds,run});}
-  // Despertar: o nome se escreve em particulas, implode e nasce o nucleo com o mundo.
-  // Quem volta no mesmo dia ve so o nascimento: pouco mais de um segundo.
-  awaken({name='',reduced=false,word='JARVIS',greeting,rapido=false}={}){
-    const {rig,holo,world}=this.palco,palco=this.palco;this.hide();this.queue=[];const hello=greeting??(name?`Bem-vindo, ${name}`:'À sua disposição');
-    if(reduced||palco.state.motion==='reduced'){rig.reveal=1;rig.worldGain=1;holo.assembly=holo.assemblyTarget=1;this.say(hello,2);this.after(.3,()=>avisar('desperto'));return;}
-    this.playing=true;this.seen=true;
-    const nascer=at=>{
-      this.after(at,()=>{holo.become('nucleo',{seconds:1.3});holo.assembly=.12;holo.assemblyTarget=1;holo.assemblySpeed=1.9;palco.pulse(2.2);rig.flash=.16;rig.worldTarget=1;rig.dollyTarget=1.5;rig.dollySpeed=3.4;world?.dawn();});
-      this.after(at+.75,()=>{rig.dollyTarget=0;rig.dollySpeed=1.8;this.say(hello,2.1);});this.after(at+1.5,()=>{this.playing=false;holo.assemblySpeed=2;avisar('desperto');});};
-    // Quem acabou de entrar ve o proprio retrato se recolher na semente de luz.
-    if(holo.form==='foto'){rig.reveal=1;rig.worldTarget=.15;rig.targetX=rig.targetY=0;rig.dollyTarget=-1.6;rig.dollySpeed=3.4;holo.become('ponto',{seconds:.6,burst:false});holo.assemblyTarget=.2;nascer(.62);return;}
-    rig.reveal=1;rig.worldTarget=0;if(rig.worldGain>.9&&!holo.assembly)rig.worldGain=0;rig.dolly=1.1;holo.become('ponto',{seconds:.05,burst:false});holo.morph=1;holo.assembly=0;holo.step(0,palco.state);rig.targetX=rig.coreX=0;rig.targetY=rig.coreY=0;
-    if(rapido){nascer(.05);return;}
-    this.after(.05,()=>{rig.dollyTarget=.1;holo.assemblyTarget=.34;holo.assemblySpeed=4;holo.become('texto',{word,seconds:.95,burst:false,width:5.2});});
-    this.after(1.75,()=>{holo.become('ponto',{seconds:.45,burst:false});rig.dollyTarget=-2.4;rig.dollySpeed=5;});nascer(2.15);
+  // Despertar: a cena inteira mora em despertar.mjs. Com `rapido`, so o nome e o nascimento.
+  awaken({name='',reduced=false,word='JARVIS',greeting,rapido=false,pessoa=null}={}){
+    const {rig,holo}=this.palco,palco=this.palco;this.hide();this.queue=[];const hello=greeting??(name?`Bem-vindo, ${name}`:'À sua disposição');
+    if(reduced||palco.state.motion==='reduced'){som.parar(.6);rig.reveal=1;rig.worldGain=1;holo.assembly=holo.assemblyTarget=1;this.say(hello,2);this.after(.3,()=>avisar('desperto'));return;}
+    this.playing=true;this.seen=true;this.cena.tocar({pessoa:pessoa||{nome:name},frase:hello,palavra:word,curta:rapido},()=>{this.playing=false;holo.assemblySpeed=2;avisar('desperto');});
   }
-  // Pula para o fim sem corte brusco.
-  settle(){if(!this.playing)return;this.queue=[];this.playing=false;const {rig,holo}=this.palco;holo.become('nucleo',{seconds:.8});holo.assemblyTarget=1;holo.assemblySpeed=3;rig.worldTarget=1;rig.dollyTarget=0;this.hello.dataset.on='fim';avisar('desperto');}
+  // Reentrada numa sessao que ja estava aberta: a foto de perfil vira particulas e o nucleo renasce.
+  reawaken({name='',greeting,pessoa=null}={}){
+    this.hide();this.seen=true;const hello=greeting??(name?`Bem-vindo de volta, ${name}`:'Que bom te ver de novo');
+    this.playing=true;this.cena.renascer(pessoa||{nome:name},()=>{this.playing=false;this.say(hello,2.4);});
+  }
+  // A sessao do Painel terminou: o holograma se recolhe enquanto o login sobe.
+  farewell(){this.hide();this.seen=true;this.cena.despedir();}
+  // Pula para o fim sem corte brusco: o mundo ja esta na tela e so clareia. Renascer o apagava por um segundo.
+  settle(){if(!this.playing)return;this.queue=[];this.playing=false;this.cena.pular();const {rig,holo}=this.palco;rig.targetScale=1;holo.become('nucleo',{seconds:.8});holo.assemblyTarget=1;holo.assemblySpeed=3;rig.worldTarget=1;rig.dollyTarget=0;this.hello.dataset.on='fim';avisar('desperto');}
   step(dt){
     // As falas da abertura seguem o relogio; em maquina lenta nao se arrastam.
     const now=performance.now(),real=document.hidden?dt:Math.max(dt,Math.min(.3,(now-(this.last||now))/1000));this.last=now;const {rig}=this.palco;for(const q of this.queue)q.at-=new URLSearchParams(location.search).has('manual')?dt:real;const due=this.queue.filter(q=>q.at<=0);this.queue=this.queue.filter(q=>q.at>0);due.forEach(q=>q.run());

@@ -17,9 +17,9 @@ poe(joao,true,'blz');poe(joao,false,'',{type:'ptt',duration:17});poe(fam,false,'
 const contatos=[...chats.map(c=>({id:c.id,name:c.name})),{id:id('551190@c.us'),name:'Carlos Oficina'}];
 window.WPP={isReady:true,isFullReady:true,on(e,f){window.__avisa=f},loader:{},conn:{isAuthenticated:()=>!window.__fora,isMainReady:()=>!window.__fora,getAuthCode:async()=>({fullCode:'2@codigo'})},
  contact:{queryExists:async s=>s.startsWith('5511')?{wid:id(s)}:null},
- chat:{list:async()=>[...chats],get:s=>chats.find(c=>c.id._serialized===String(s)),find:async s=>{const v=chats.find(c=>c.id._serialized===String(s));if(v)return v;const k=contatos.find(c=>c.id._serialized===String(s));if(!k)throw new Error('Chat not found');return conversa(String(s),k.name,0);},
+ chat:{list:async()=>{if(sessionStorage.cai){sessionStorage.removeItem('cai');location.reload();return new Promise(()=>{});}return [...chats];},get:s=>chats.find(c=>c.id._serialized===String(s)),find:async s=>{const v=chats.find(c=>c.id._serialized===String(s));if(v)return v;const k=contatos.find(c=>c.id._serialized===String(s));if(!k)throw new Error('Chat not found');return conversa(String(s),k.name,0);},
   getMessages:async(s,o)=>{const c=chats.find(c=>c.id._serialized===String(s));let l=c.banco;if(o.id){const i=l.findIndex(m=>m.id._serialized===o.id);l=l.slice(0,i);}return l.slice(-Math.min(o.count,80));},markIsRead:async s=>{chats.find(c=>c.id._serialized===String(s)).unreadCount=0;},
-  sendTextMessage:async(s,t)=>{if(t.includes('ERRO'))throw new Error('falhou');const c=chats.find(c=>c.id._serialized===String(s)),o=poe(c,true,t,{ack:t.includes('RELOGIO')?0:1});window.__envios.push([String(s),t]);return {id:o.id,ack:o.ack};}},
+  sendTextMessage:async(s,t)=>{if(t.includes('QUEDA')&&!sessionStorage.queda){sessionStorage.queda=1;location.reload();return new Promise(()=>{});}if(t.includes('ERRO'))throw new Error('falhou');const c=chats.find(c=>c.id._serialized===String(s)),o=poe(c,true,t,{ack:t.includes('RELOGIO')?0:1});window.__envios.push([String(s),t]);return {id:o.id,ack:o.ack};}},
  whatsapp:{functions:{msgFindSearch:async p=>({messages:[...msgs.values()].filter(m=>(m.body||'').toLowerCase().includes(p.searchTerm.toLowerCase())&&(!p.remote||m.id.remote._serialized===p.remote._serialized)),eof:true})},MsgStore:{get:s=>msgs.get(String(s))},ContactStore:{get:s=>contatos.find(c=>c.id._serialized===String(s)),getModelsArray:()=>contatos}}};
 window.require=k=>{if(k!=='WAWebChatLoadMessages')throw new Error(k);return {loadEarlierMsgs:async c=>{const a=c.msgs._l[0],i=c.banco.indexOf(a),l=c.banco.slice(Math.max(0,i-50),i);c.msgs._l.unshift(...l);return l;}}};
 window.__chega=(s,t)=>{const c=chats.find(c=>c.id._serialized===s);c.unreadCount++;window.__avisa(poe(c,false,t));};})();'''
@@ -82,6 +82,23 @@ class Inside(unittest.TestCase):
 
     def test_9_new_message_arrives_by_itself(self):
         zap.novidades();self.js("()=>__chega('551197@c.us','cheguei aí')");news=zap.novidades();self.assertEqual((news[0]['nome'],news[0]['texto']),('Anderson','cheguei aí'));self.assertEqual(zap.novidades(),[])
+
+
+    def test_y_page_that_falls_while_reading_comes_back_alone(self):
+        self.js("()=>{sessionStorage.cai=1}");out=self.say('vê meu zap',acao='verificar',fonte='zap');self.assertEqual(out['novas'],{'WhatsApp':8},out)
+
+    def test_z_send_cut_in_the_middle_is_checked_and_goes_once(self):
+        out=self.say('manda QUEDA pra Ana',acao='escrever',fonte='zap',qual='Ana',texto='QUEDA de luz');self.assertTrue(out['ok'],out);self.assertEqual(self.js('()=>__envios.map(e=>e[1])'),['QUEDA de luz'])
+
+    def test_zz_lost_answer_does_not_send_twice(self):
+        """A mensagem saiu, mas a resposta se perdeu: ele confere na conversa em vez de repetir."""
+        real=self.via.dentro;calls=[]
+        def lost(name,*args,**kw):
+            out=real(name,*args,**kw);calls.append(name)
+            if name=='enviar':raise ValueError('O WhatsApp demorou demais para responder.')
+            return out
+        with patch.object(self.via,'dentro',lost):out=zap.enviar('Ana','já estou indo')
+        self.assertTrue(out['ok'],out);self.assertEqual(calls.count('enviar'),1)
 
 
 if __name__=='__main__':unittest.main()

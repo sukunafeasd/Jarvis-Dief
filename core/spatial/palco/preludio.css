@@ -1,0 +1,31 @@
+/* A verificacao antes da abertura: uma luz no centro, um anel que acende por partes e uma linha de respostas. */
+.preludio{position:absolute;inset:0;pointer-events:none;visibility:hidden;opacity:0;color:var(--text);transition:opacity .5s}
+.preludio[data-on=sim]{visibility:visible;opacity:1}
+.preludio .anel{position:absolute;left:50%;top:calc(50% - 1.9vh);width:min(40vh,400px);height:min(40vh,400px);transform:translate(-50%,-50%);animation:preludio-chega 1.1s cubic-bezier(.16,1,.3,1) both}
+/* poeira embaixo de tudo */
+.preludio .poeira{position:absolute;inset:0;width:100%;height:100%}
+.preludio .anel>*{position:absolute;inset:0;border-radius:50%}
+@keyframes preludio-chega{from{opacity:0;transform:translate(-50%,-50%) scale(.55) rotate(-50deg)}}
+.preludio .luz{inset:41%;background:radial-gradient(circle,#fff 0 6%,var(--accent) 16%,color-mix(in srgb,var(--accent) 42%,transparent) 38%,transparent 70%);box-shadow:0 0 90px 26px color-mix(in srgb,var(--accent) 24%,transparent);animation:respirar 2.4s ease-in-out infinite}
+.preludio .onda{inset:24%;border:2px solid var(--accent);box-shadow:0 0 26px var(--accent),inset 0 0 26px var(--accent);opacity:0}
+.preludio .marcas{background:repeating-conic-gradient(from 0deg,color-mix(in srgb,var(--accent) 70%,transparent) 0 .6deg,transparent .6deg 6deg);-webkit-mask:radial-gradient(closest-side,transparent 92.5%,#000 93% 97%,transparent 97.5%);animation:girar 26s linear infinite;opacity:.55}
+.preludio .marcas.fina{inset:19%;background:conic-gradient(from 0deg,var(--accent) 0 9%,transparent 9% 50%,var(--accent2) 50% 62%,transparent 62%);-webkit-mask:radial-gradient(closest-side,transparent 97%,#000 97.6% 99%,transparent 99.6%);animation:girar 3.4s linear infinite reverse;opacity:.9}
+.preludio .arcos{width:100%;height:100%;overflow:visible;fill:none}
+.preludio .arcos path{stroke-linecap:round}
+.preludio .trilho{stroke:color-mix(in srgb,var(--accent) 20%,transparent);stroke-width:3}
+.preludio .cheio{stroke:var(--accent);stroke-width:5;stroke-dasharray:var(--c);stroke-dashoffset:var(--c);opacity:0;filter:drop-shadow(0 0 7px var(--accent));transition:stroke-dashoffset .75s cubic-bezier(.3,.9,.2,1),opacity .15s}
+.preludio .cheio[data-on]{stroke-dashoffset:0;opacity:1}.preludio .cheio[data-on=aviso]{stroke:var(--warm);filter:drop-shadow(0 0 7px var(--warm))}
+.preludio .texto{position:absolute;left:0;right:0;bottom:0;padding:70px 0 9.5vh;text-align:center;background:linear-gradient(transparent,color-mix(in srgb,var(--bg) 82%,transparent) 42%,color-mix(in srgb,var(--bg) 88%,transparent))}
+.preludio .texto b{display:block;font:600 clamp(22px,2.1vw,34px)/1.1 var(--display);text-shadow:0 0 30px var(--bg);animation:preludio-sobe .8s .25s cubic-bezier(.2,.9,.2,1) both}
+.preludio ul{list-style:none;margin:24px auto 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,210px));justify-content:center;gap:clamp(14px,2vw,34px)}
+.preludio li{display:flex;align-items:center;gap:11px;text-align:left;font:600 16px/1.2 'Exo 2','Segoe UI',sans-serif;opacity:.5;transition:opacity .4s;animation:preludio-sobe .7s calc(.4s + var(--i)*.12s) cubic-bezier(.2,.9,.2,1) backwards}
+.preludio li svg{width:22px;height:22px;flex:none;fill:none;stroke:var(--dim);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:stroke .4s,filter .4s}
+.preludio li small{display:block;margin-top:3px;min-height:1.2em;font:500 14px/1.2 'Exo 2','Segoe UI',sans-serif;color:var(--dim)}
+.preludio li[data-estado]{opacity:1}.preludio li[data-estado=agora] svg{animation:respirar 1s ease-in-out infinite}
+.preludio li[data-estado=ok] svg{stroke:var(--accent);filter:drop-shadow(0 0 6px var(--accent))}.preludio li[data-estado=aviso] svg{stroke:var(--warm)}
+@keyframes preludio-sobe{from{opacity:0;transform:translateY(16px)}}
+.preludio[data-fase=fim] .anel{transform:translate(-50%,-50%) scale(1.9);opacity:0;filter:blur(3px);transition:transform .75s cubic-bezier(.5,0,.2,1),opacity .6s ease-in,filter .6s;animation:none}
+.preludio[data-fase=fim] .texto{opacity:0;transform:translateY(14px);transition:.4s}
+body[data-preludio=sim] #semente{opacity:0!important;transition:opacity .5s}
+@media(max-width:1000px){.preludio ul{grid-template-columns:repeat(2,minmax(0,210px));gap:14px 26px}}
+@media(prefers-reduced-motion:reduce){.preludio *{animation:none!important}}

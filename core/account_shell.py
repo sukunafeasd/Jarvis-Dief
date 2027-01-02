@@ -84,7 +84,16 @@ class AccountShell:
         from core import ajudante,tela
         ajudante.parar()
         if tela.itens():tela.retirar(list(tela.itens()));tela._antes.clear();self._tela_refresh()
-        acesso.trancar();self._account_locked(True);self._account_login(reason)
+        acesso.trancar();self._account_locked(True);self._account_farewell(lambda:self._account_login(reason))
+
+    def _account_farewell(self,depois):
+        """O holograma se recolhe quando a sessao acaba; so depois o login sobe."""
+        if self._stage is not None and getattr(self,'_stage_woke',False):
+            try:self._stage_run('palco.entry.farewell()')
+            except Exception:pass
+            QTimer.singleShot(1100,depois)
+        else:
+            depois()
 
     # -- login ------------------------------------------------------------
     def _account_page(self):
@@ -97,7 +106,8 @@ class AccountShell:
         if acesso.liberado() or self._panel_account().connected or self._stage is None:return
         try:
             login=self._account_early=self._account_page();host=self._overlay_host()
-            login.setGeometry(QRect(host.width()+20,0,min(560,max(320,host.width())),max(480,host.height())));login.show()
+            # Bem longe: a janela ainda vai crescer, e a largura de agora cairia no meio da tela.
+            login.setGeometry(QRect(16000,0,min(560,max(320,host.width())),max(480,host.height())));login.show()
         except Exception as error:
             self._account_early=None;self._log.append_log('SYS: Login do site indisponível ('+type(error).__name__+').')
 
@@ -227,7 +237,7 @@ class AccountShell:
         """Sair, a pedido da pessoa; entrar com outra conta carrega os dados dela."""
         account=self._panel_account();token=account.leave();client=self._account_sync.client;self._account_sync.stop()
         if token:threading.Thread(target=client.logout,args=(token,),daemon=True,name='ContaSaida').start()
-        self._account_tries=0;acesso.trancar();self._account_login()
+        self._account_tries=0;acesso.trancar();self._account_farewell(self._account_login)
 
     # -- avisos do site ---------------------------------------------------
     def _account_event(self,name,value):

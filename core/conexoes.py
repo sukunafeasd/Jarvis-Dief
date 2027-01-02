@@ -46,7 +46,7 @@ _c('github','GitHub','Trabalho','chave','Avisos, issues, pull requests e automa�
 _c('trello','Trello','Trabalho','janela','Quadros e cartões.','trello','#4aa3ff')
 _c('canva','Canva','Trabalho','janela','Abre e procura seus designs.','canva','#5de2e7')
 _c('gancho','Ganchos','Trabalho','link','Manda avisos para Discord, Slack, IFTTT, Make, Zapier ou n8n.','webhook','#c6a1ff',varias=True,falas=('webhook','slack','ifttt','make','zapier','n8n'),campos=(('url','Endereço do gancho','https://…',True),('nome','Nome','Canal do time',False)),passos=('No Discord: editar canal, Integrações, Webhooks, Copiar URL. Nos outros, copie o endereço do webhook.',),padrao=r'https://\S+')
-_c('spotify_web','Spotify','Música e vídeo','janela','Procura suas músicas e playlists e toca no aplicativo.','spotify','#1ed760',falas=('spotify','musica'))
+_c('spotify_web','Spotify','Música e vídeo','janela','Toca o que você pedir em segundo plano: no aplicativo ou escondido, sem abrir janela.','spotify','#1ed760',falas=('spotify','musica'))
 _c('netflix','Netflix','Música e vídeo','janela','Procura e abre o que assistir.','netflix','#ff4d57')
 _c('twitch','Twitch','Música e vídeo','janela','Quem está ao vivo e canais seguidos.','twitch','#b18cff')
 _c('mercadolivre','Mercado Livre','Compras','janela','Pedidos, entregas e busca de preço. Compra só com a sua confirmação.','mercadopago','#ffe14d',falas=('ml','meli'))
@@ -57,9 +57,14 @@ _c('hue','Philips Hue','Casa','rede','Luzes e cômodos da ponte Hue.','philipshu
 _c('aparelho','Aparelhos Wi-Fi','Casa','rede','WLED, Shelly e Tasmota: acho e ligo sem senha.','wifi','#7df0c4',varias=True,falas=('wled','shelly','tasmota','aparelhos da casa'))
 _c('celular','Avisos no celular','Comece por aqui','qr','Lembretes, mensagens e tarefas prontas chegam no seu celular. Sem conta.','bell-ring','#7ee0ff',falas=('ntfy','notificacao no celular'),passos=('Instale o aplicativo ntfy no celular.','Leia o QR e toque em Inscrever.'))
 _c('gemini','Gemini','Inteligência','chave','A conversa por voz. Chave gratuita do Google.','googlegemini','#a38bff',falas=('ia','chave do gemini'),campos=(('token','Chave','AIza… ou AQ.…',True),),link='https://aistudio.google.com/apikey',passos=('Abra a página de chaves do Google AI Studio.','Toque em Criar chave e copie. Eu pego sozinho.'),padrao=r'AIza[\w-]{35}|AQ\.[\w-]{40,}')
-for _id,_nome,_icone,_cor in (('openai','OpenAI','openai','#8ff0d0'),('anthropic','Claude','anthropic','#f0b48f'),('groq','Groq','zap','#ff9a6a'),('openrouter','OpenRouter','openrouter','#b9c4ff'),('deepseek','DeepSeek','brain','#7ea6ff'),('mistral','Mistral','mistralai','#ffb25e'),('xai','Grok','xtwitter','#e5ecf5')):
+# As IAs: as gratis primeiro. O estoque delas soma, e uma cobre a outra.
+for _id,_icone,_cor in (('groq','zap','#ff9a6a'),('openrouter','openrouter','#b9c4ff'),('nvidia','nvidia','#8fdc2e'),('mistral','mistralai','#ffb25e'),('zai','zdotai','#7ee0ff'),('sambanova','layers','#ff8f6a'),('cohere','orbit','#8ff0d0'),('huggingface','huggingface','#ffd24d'),('cloudflare','cloudflare','#ffa14d'),('cerebras','cpu','#ff9a6a'),('openai','openai','#8ff0d0'),('anthropic','anthropic','#f0b48f'),('deepseek','brain','#7ea6ff'),('xai','xtwitter','#e5ecf5'),('outra_ia','circle-plus','#c6a1ff')):
     from core.servicos.cerebros import PROVEDORES as _P
-    _c(_id,_nome,'Inteligência','chave','Cérebro para as tarefas longas e o Telegram.',_icone,_cor,cerebro=True,campos=(('token','Chave','Cole aqui',True),),link=_P[_id][2],passos=('Abra a página de chaves e crie uma com o nome Jarvis.','Copie a chave. Eu pego sozinho.'),padrao=r'(?<![\w-])(?:'+_P[_id][3]+r')(?![\w-])')
+    _i=_P[_id];_chave_campo=('token','Chave','Cole aqui',True)
+    _c(_id,_i['nome'],'Inteligência','chave',_i['gratis'] or {'cerebras':'Crédito de teste por 30 dias; pede cartão.','outra_ia':'Qualquer IA que fale o formato da OpenAI: endereço e chave.'}.get(_id,'Paga por uso, com a sua conta.'),_icone,_cor,cerebro=True,gratis=bool(_i['gratis']),
+        campos=(('conta','ID da conta','32 letras e números, na página inicial do painel',False),_chave_campo) if _id=='cloudflare' else (('url','Endereço','https://…/v1',False),_chave_campo,('modelo','Modelo (se souber)','deixe vazio para eu escolher',False)) if _id=='outra_ia' else (_chave_campo,),
+        link=_i['pagina'],passos=('Entre com a sua conta e abra a página de chaves.','Escolha o modelo pronto Workers AI e crie.','Copie o ID da conta na página inicial e cole aqui. A chave eu pego sozinho.') if _id=='cloudflare' else ('Copie o endereço e a chave que a IA te deu.',) if _id=='outra_ia' else ('Entre com a sua conta e crie uma chave com o nome Jarvis.','Copie a chave. Eu pego sozinho e testo.'),
+        **({'padrao':r'(?<![\w-])(?:'+_i['chave']+r')(?![\w-])'} if _i['chave'] else {}))
 _c('ollama','Ollama','Neste computador','auto','Modelos que rodam aqui, sem internet e sem custo.','ollama','#f4f8ff',cerebro=True)
 _c('lmstudio','LM Studio','Neste computador','auto','Modelos que rodam aqui, sem internet e sem custo.','cpu','#9ad0ff',cerebro=True)
 _c('obs','OBS Studio','Neste computador','auto','Grava, transmite, troca cena e salva o replay por voz.','obsstudio','#e8eefc',falas=('obs','gravar tela','live'))
@@ -305,7 +310,7 @@ def _janela(identifier,values,avisar,_parar):
 def _chave(identifier,values,_avisar,_parar):
     if CATALOGO[identifier].get('cerebro'):
         from core.servicos import cerebros
-        data={'provedor':identifier,'token':values['token']};account=cerebros.testar(data)
+        data={'provedor':identifier,**{key:values[key] for key in ('token','conta','url','modelo') if values.get(key)}};account=cerebros.testar(data)
     else:data={'token':values['token']};account=_servico(identifier).testar(data)
     cofre.write('cx_'+identifier,data);marcar(identifier,account);return account
 
@@ -424,7 +429,7 @@ LIGAR={'plugin':_plugin,'painel':_so_na_tela,'atalho':_so_na_tela,'janela':_jane
 
 def falta(identifier,values):
     """Campos que ainda precisam vir da pessoa."""
-    return [key for key,*_ in CATALOGO[identifier].get('campos',()) if not str((values or {}).get(key) or '').strip() and key!='nome']
+    return [key for key,*_ in CATALOGO[identifier].get('campos',()) if not str((values or {}).get(key) or '').strip() and key not in ('nome','modelo')]
 
 
 def captar(identifier,text):

@@ -29,7 +29,7 @@ def _email():
         _web['at']=time.monotonic();browser=navegador();closed=browser.context is None
         try:rows=correio.listar('',6)
         finally:
-            if closed:browser.fechar()
+            if closed and browser.livre():browser.fechar()
     else:rows=correio.listar('',6)
     return rows['total'],[{'chave':row['id'],'fonte':'email','de':row['de'],'texto':row['assunto']} for row in rows['mensagens'] if not row['automatico']]
 

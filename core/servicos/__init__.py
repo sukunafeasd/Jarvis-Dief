@@ -4,13 +4,25 @@
 A funcao recebe os campos pedidos pelo modelo e devolve dados, nunca um 'feito' sem prova.
 """
 import json
+import re
 from urllib.parse import urlencode
 
+# 'billing' sozinho nao serve: o aviso de limite comum tambem manda olhar o plano.
+SALDO=re.compile(r'insufficient.{0,12}(?:quota|credit|balance|funds)|(?:no|any|out of) credits?|credit balance|payment required|saldo',re.I)
 AGENTE={'User-Agent':'DIEF-Jarvis','Accept':'application/json'}
 
 
 class Recusou(ValueError):
     """A chave nao vale mais: o cartao da conexao precisa mostrar isso."""
+    codigo=401
+
+
+class Limite(ValueError):
+    """A cota de agora acabou; a chave continua boa."""
+
+
+class SemCredito(ValueError):
+    """A chave e boa, mas a conta nao tem saldo."""
 
 
 class Falta(ValueError):
@@ -27,11 +39,17 @@ def pedir(method,url,headers=None,body=None,params=None,timeout=15,cru=False,for
     if cru:return response
     try:data=response.json() if response.content else {}
     except ValueError:data=None
-    if response.status_code in (401,403):raise Recusou('O serviço recusou a chave. Refaça a conexão.' if response.status_code==401 else 'O serviço não permite isso com essa chave.')
+    detail=data.get('message') or data.get('error') or data.get('detail') or data.get('description') or data.get('errors') if isinstance(data,dict) else ''
+    if isinstance(detail,list):detail=detail[0] if detail else ''
+    if isinstance(detail,dict):detail=detail.get('message') or json.dumps(detail,ensure_ascii=False)
+    detail=str(detail or '')
+    # Conta sem saldo chega como 402, como 429 e ate como 400 ou 403: e o texto que diz.
+    if response.status_code==402 or response.status_code in (400,403,429) and SALDO.search(detail+' '+str(data)[:600]):raise SemCredito('A chave é válida, mas a conta está sem crédito nesse serviço.')
+    if response.status_code in (401,403):
+        error=Recusou('O serviço recusou a chave. Copie de novo, inteira, e tente outra vez.' if response.status_code==401 else 'O serviço não permite isso com essa chave.'+(' Ele disse: '+detail[:160] if detail else ''));error.codigo=response.status_code;raise error
     if response.status_code==404:raise ValueError('O serviço não achou isso.')
-    if response.status_code==429:raise ValueError('Muitos pedidos seguidos nesse serviço. Espere um pouco.')
+    if response.status_code==429:raise Limite('A cota desse serviço encheu por agora. Ela renova sozinha em alguns minutos.')
     if response.status_code>=400 or data is None:
-        detail=data.get('message') or data.get('error') or data.get('detail') or data.get('description') if isinstance(data,dict) else '';detail=detail if isinstance(detail,str) else json.dumps(detail,ensure_ascii=False)
         raise ValueError(f'O serviço respondeu {response.status_code}'+(': '+detail[:200] if detail else '.'))
     return data
 

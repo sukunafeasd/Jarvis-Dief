@@ -28,7 +28,9 @@ def recolour(theme,source=None):
 
 class LightStage:
     def __init__(self):
-        from PIL import Image
+        # Com o WebP ja registrado, o Pillow nao sai carregando os outros 45 formatos no primeiro
+        # quadro: isso acontecia dentro da primeira pintura e deixava a tela preta por ate um segundo.
+        from PIL import Image,JpegImagePlugin,WebPImagePlugin  # noqa: F401
         self.image=Image;data=(ROOT/'nucleo.pack').read_bytes();size=struct.unpack('<I',data[4:8])[0];head=json.loads(data[8:8+size])
         self.data=memoryview(data)[8+size:];self.side,self.fps,self.frames=head['lado'],head['fps'],head['quadros'];self.count=len(self.frames['b'])
         with Image.open(ROOT/'fundo.jpg') as picture:self.source=picture.convert('RGB')
@@ -54,6 +56,18 @@ class LightStage:
             core=ImageEnhance.Brightness(core).enhance(1+.45*min(1,level))
         scene=self.world.copy();scene.paste(core,(WIDTH//2-CORE[0],0),self.feather);return scene
 
+    def nucleo(self,seconds,raio=212):
+        """So o nucleo, sem o mundo: (imagem, modo). No tema claro vira tinta com transparencia."""
+        at,size=self.frames['b'][int(seconds*self.fps)%self.count];core=self.image.open(io.BytesIO(self.data[at:at+size])).convert('RGB').crop((CORE[0]-raio,CORE[1]-raio,CORE[0]+raio,CORE[1]+raio))
+        from PIL import ImageChops
+        round_=getattr(self,'_roda',None)
+        if round_ is None or round_.width!=raio*2:
+            # Borda macia: a gravacao traz um pedaco do mundo em volta, que aqui nao interessa.
+            round_=self._roda=self.image.radial_gradient('L').resize((raio*2,)*2).point([round(255*max(0,min(1,(1-v*1.4142/255)/.16))) for v in range(256)])
+        core=ImageChops.multiply(core,self.image.merge('RGB',(round_,)*3))
+        if (self.theme or {}).get('tone')!='light':return self._tone(core),'RGB'
+        ink=self.theme['colors']['accent'];plate=self.image.new('RGB',core.size,ink);light=core.convert('L').point([min(255,round(value*1.7)) for value in range(256)]);plate.putalpha(light);return plate,'RGBA'
+
     def pixmap(self,seconds,level=0.,resting=False):
         from PyQt6.QtGui import QImage,QPixmap
         scene=self.frame(seconds,level,resting);data=scene.tobytes()
@@ -69,6 +83,14 @@ def shared():
         try:_shared['stage']=LightStage()
         except (OSError,ValueError,KeyError,ImportError):_shared['failed']=True
     return _shared['stage']
+
+
+def adiantar():
+    """Deixa o primeiro quadro pronto antes de a janela aparecer."""
+    from core import themes
+    stage=shared()
+    if stage is None:return False
+    stage.wear(themes.current());stage.pixmap(0);return True
 
 
 def paint(painter,rect,seconds,level=0.,resting=False,scale=1.):

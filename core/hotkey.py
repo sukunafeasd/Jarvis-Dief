@@ -122,9 +122,6 @@ class PushToTalk:
 
     # ── the windowed fallback drives this directly ──────────────────────────
 
-    def set_held(self, held: bool) -> None:
-        """Feed a press/release from a Qt shortcut (non-Windows, or no hook)."""
-        self._set_held(bool(held))
 
     # ── internals ───────────────────────────────────────────────────────────
 

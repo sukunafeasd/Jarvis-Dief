@@ -40,6 +40,8 @@ export class Vida{
   notice(point,seconds=1.6,space=null){this.interest={at:space?this.local(point,space):point,until:this.clock+seconds};this.nextLook=this.clock+seconds;}
   work(id,point,{seconds=99,drones=2,space=null}={}){const at=space?this.local(point,space):point;let free=this.drones.filter(d=>!d.task||d.task.id===id).slice(0,drones);free.forEach((d,i)=>{d.task={id,kind:'monta',at,since:this.clock,until:this.clock+seconds,side:i};});}
   done(id){for(const d of this.drones)if(d.task?.id===id)d.task.until=Math.min(d.task.until,this.clock+.4);}
+  // Roteiro: enquanto houver cena, e ela quem diz para onde ele olha.
+  olhe(onde,{palpebra=0,pupila=.5}={}){this.cena={onde:V(...onde),palpebra,pupila};this.interest=null;this.follow=null;this.act=null;}
   idle(phase,pointer,moved){
     const r=this.r;if(this.clock>this.nextLook){this.nextLook=this.clock+(1.4+r()*3.6)/animo.v;const pick=r();
       if(phase==='thinking')this.goal.set((r()-.5)*1.5,.25+r()*.7,.9);else if(phase==='listening'||phase==='speaking')this.goal.set((r()-.5)*.16,(r()-.5)*.12,1);
@@ -50,14 +52,14 @@ export class Vida{
   start(kind){this.act={kind,at:0,axis:V(this.r()-.5,.6+this.r()*.6,this.r()-.5).normalize()};if(kind==='inspeciona'){const d=this.drones[Math.floor(this.r()*this.n)];if(!d.task)d.task={kind,id:'ronda',until:this.clock+4.6,at:V(this.r()-.5,(this.r()-.5)*.8,.55+this.r()*.5).normalize().multiplyScalar(1.44)};}}
   step(dt,{phase='idle',level=0,reduced=false,pointer=[0,0],form='nucleo',build=1}={}){
     if(reduced)dt=Math.min(dt,.0001);this.clock+=dt;const t=this.clock,r=this.r;const moved=Math.hypot(pointer[0]-(this.lx||0),pointer[1]-(this.ly||0))>.012;this.lx=pointer[0];this.ly=pointer[1];
-    this.idle(phase,pointer,moved);let aim=this.goal;if(this.interest){if(t>this.interest.until)this.interest=null;else aim=this.tmp.copy(this.place(this.interest.at));}else if(this.follow)aim=this.tmp.copy(this.follow.at);
-    const d=this.want.copy(aim).normalize();d.z=Math.max(d.z,.70);d.normalize();this.gaze.lerp(d,1-Math.exp(-(phase==='thinking'?7:9)*dt)).normalize();
-    if(t>this.nextBlink){this.nextBlink=t+5+r()*8;this.blink=.26;}this.blink=Math.max(0,(this.blink||0)-dt);
-    const lid=phase==='sleeping'?.86:this.blink>0?Math.sin(this.blink/.26*Math.PI):0;this.lid=damp(this.lid,lid,phase==='sleeping'?3:30,dt);
-    const pupil={listening:.95,thinking:.12,speaking:.5,executing:.25,sleeping:.1,error:.05,warning:.7}[phase]??(.45+.14*Math.sin(t*.37));this.pupil=damp(this.pupil,pupil+level*.35,5,dt);
+    const cena=this.cena;if(!cena)this.idle(phase,pointer,moved);let aim=cena?cena.onde:this.goal;if(cena);else if(this.interest){if(t>this.interest.until)this.interest=null;else aim=this.tmp.copy(this.place(this.interest.at));}else if(this.follow)aim=this.tmp.copy(this.follow.at);
+    const d=this.want.copy(aim).normalize();d.z=Math.max(d.z,cena?.5:.70);d.normalize();this.gaze.lerp(d,1-Math.exp(-(phase==='thinking'?7:9)*dt)).normalize();
+    if(!cena&&t>this.nextBlink){this.nextBlink=t+5+r()*8;this.blink=.26;}this.blink=Math.max(0,(this.blink||0)-dt);
+    const lid=cena?.palpebra?cena.palpebra:phase==='sleeping'?.86:this.blink>0?Math.sin(this.blink/.26*Math.PI):0;this.lid=damp(this.lid,lid,phase==='sleeping'?3:30,dt);
+    const pupil={listening:.95,thinking:.12,speaking:.5,executing:.25,sleeping:.1,error:.05,warning:.7}[phase]??(.45+.14*Math.sin(t*.37));this.pupil=damp(this.pupil,(cena?cena.pupila:pupil)+level*.35,cena?8:5,dt);
     // Gestos espontaneos, um de cada vez; trabalho e pensamento tem ritmo proprio.
     let split=0,peel=0,cover=1,scan=3,open=phase==='sleeping'?0:phase==='listening'?1:.82;
-    if(!this.act){if(phase==='thinking')this.start(r()<.5?'espiral':'metades');else if(phase==='executing')this.start(r()<.6?'varredura':'espiral');else if(phase==='idle'&&build>.95&&t>this.nextAct)this.start(['espiral','metades','varredura','inspeciona','abre','inspeciona'][Math.floor(r()*6)]);}
+    if(!this.act){if(phase==='thinking')this.start(r()<.5?'espiral':'metades');else if(phase==='executing')this.start(r()<.6?'varredura':'espiral');else if(phase==='idle'&&!cena&&build>.95&&t>this.nextAct)this.start(['espiral','metades','varredura','inspeciona','abre','inspeciona'][Math.floor(r()*6)]);}
     if(this.act){const a=this.act,long={espiral:3.4,metades:4.4,varredura:2.6,inspeciona:4.6,abre:4.6}[a.kind]/(phase==='thinking'?1.7:1);a.at+=dt/long;const k=Math.min(1,a.at),bell=Math.sin(k*Math.PI);
       if(a.kind==='espiral')peel=k;else if(a.kind==='metades')split=ease(Math.min(1,bell*1.35));else if(a.kind==='varredura')scan=-1.3+2.6*k;else if(a.kind==='abre')cover=1-.55*ease(bell);
       if(a.at>=1){this.act=null;this.nextAct=t+(6+r()*9)/animo.v;}}

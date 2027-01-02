@@ -33,7 +33,7 @@ export class Ritmo{
     this.t+=dt;this.n++;if(dt>.0245)this.lentos++;this.pior=Math.max(this.pior,dt);if(this.t<1.3)return;
     const fps=this.n/this.t,ruim=this.lentos/this.n;this.fps=fps;this.t=this.n=this.lentos=0;if(this.fixo)return;
     const alvo=this.lento30?27:48;
-    if(fps<alvo&&ruim>.22){this.folga=0;this.mal=(this.mal||0)+1;if(this.mal>=2||fps<alvo*.6){this.mal=0;if(this.relogio-this.subiu<9)this.teto=Math.max(0,this.i-1);if(this.i>0)this.mudar(this.i-(fps<alvo*.55?2:1),'desceu');else if(!this.lento30&&fps<40){this.lento30=true;this.avisar('trinta');}}return;}
+    if(fps<alvo&&ruim>.22){this.folga=0;this.mal=(this.mal||0)+1;if(this.mal>=2||fps<alvo*.6){this.mal=0;if(this.relogio-this.subiu<90)this.teto=Math.max(0,this.i-1);if(this.i>0)this.mudar(this.i-(fps<alvo*.55?2:1),'desceu');else if(!this.lento30&&fps<40){this.lento30=true;this.avisar('trinta');}}return;}
     this.mal=0;this.folga+=1.3;const sobra=this.gpu?this.gpu<6.2:this.relogio<40;if(this.i<this.teto&&!this.lento30&&this.folga>6.5&&sobra){this.folga=0;this.subiu=this.relogio;this.mudar(this.i+1,'subiu');}
   }
   resumo(){return {i:this.i,nivel:this.nivel.nome,fps:Math.round(this.fps*10)/10,gpu:Math.round(this.gpu*100)/100,placa:this.placa.slice(0,160),pior:Math.round(this.pior*1000),fixo:this.fixo,trinta:this.lento30};}

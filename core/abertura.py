@@ -156,7 +156,11 @@ class Apresentacao:
         window=getattr(self.live.ui,'_win',None)
         try:window._call_sig.emit(lambda:window._stage_run(code))
         except Exception as error:print('[Abertura] palco:',type(error).__name__)
-    def chama(self,name,*args):self.palco(f"palco.dia?.{name}({','.join(json.dumps(item,ensure_ascii=False) for item in args)})")
+    def chama(self,name,*args):
+        # Enquanto apresenta, os preparos pesados da janela esperam.
+        window=getattr(self.live.ui,'_win',None)
+        if window is not None:window._apresentando=name!='recolher'
+        self.palco(f"palco.dia?.{name}({','.join(json.dumps(item,ensure_ascii=False) for item in args)})")
 
     def segue(self):
         live=self.live

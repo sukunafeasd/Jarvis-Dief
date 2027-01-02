@@ -77,13 +77,17 @@ def load_fonts():
 
 class Reel:
     """Quadros do nucleo gravados do palco: esboco e vivo, na mesma pose."""
-    def __init__(self,image):
-        self.image=image;data=(ENTRY/'matrix.pack').read_bytes()
+    def __init__(self,image,nome='matrix'):
+        self.image=image;data=(ENTRY/(nome+'.pack')).read_bytes()
         if data[:4]!=b'DIEF':raise ValueError('Pacote de quadros invalido.')
         size=struct.unpack('<I',data[4:8])[0];head=json.loads(data[8:8+size]);self.data=memoryview(data)[8+size:]
         self.side,self.fps,self.frames=head['lado'],head['fps'],head['quadros'];self.count=len(self.frames['a'])
     def frame(self,kind,index):
-        at,size=self.frames[kind][index%self.count];image=self.image.open(io.BytesIO(self.data[at:at+size]));image.load();return image
+        whole=int(index);at,size=self.frames[kind][whole%self.count];image=self.image.open(io.BytesIO(self.data[at:at+size]));image.load()
+        # Gravacao com menos quadros: o do meio nasce da mistura dos vizinhos, e o giro fica continuo.
+        part=index-whole
+        if part<.02:return image
+        at,size=self.frames[kind][(whole+1)%self.count];other=self.image.open(io.BytesIO(self.data[at:at+size]));other.load();return self.image.blend(image.convert('RGB'),other.convert('RGB'),part)
 
 
 class Player:
@@ -308,10 +312,15 @@ class CanvasButton:
 
 
 class EntrySurface:
-    def __init__(self,root,reduced=False,scale=None,version='',steps=STEPS,theme=None):
-        self.theme=dress(theme);self.player=None;self.root=root;self.motion_reduced=bool(reduced)
-        self.scale=scale or display_scale(root);load_fonts()
-        self.width,self.height=self.s(WIDTH),self.s(HEIGHT)
+    """`cheia`: a propria cena do Jarvis na tela inteira, com o nucleo no centro. O cartao so aparece
+    quando ha algo para decidir; no caminho normal ficam a luz, o nome da etapa e um fio de progresso."""
+    def __init__(self,root,reduced=False,scale=None,version='',steps=STEPS,theme=None,cheia=False):
+        self.theme=dress(theme);self.player=None;self.root=root;self.motion_reduced=bool(reduced);self.cheia=bool(cheia);self._fim=0.;self._saindo=None;self.card=CARD
+        if self.cheia:
+            self.width,self.height=root.winfo_screenwidth(),root.winfo_screenheight();self.scale=scale or max(.7,min(self.width/1320,self.height/760,2.8))
+            self.across,self.down=self.width/self.scale,self.height/self.scale;x,y,w,h=CARD;self.card=(round(self.across-w-46),round((self.down-h)/2),w,h)
+        else:self.scale=scale or display_scale(root);self.width,self.height=self.s(WIDTH),self.s(HEIGHT);self.across,self.down=WIDTH,HEIGHT
+        load_fonts()
         self.materials=Materials(root);self.families=self._families()
         self.canvas=tk.Canvas(root,width=self.width,height=self.height,bg=BACKGROUND,highlightthickness=0,takefocus=1)
         self.canvas.pack(fill='both',expand=True)
@@ -326,7 +335,7 @@ class EntrySurface:
         root.bind('<Tab>',lambda _:self._focus_step(1));root.bind('<Shift-Tab>',lambda _:self._focus_step(-1))
         for key in ('<Return>','<space>'):root.bind(key,lambda _:self._activate())
         self.animate(0)
-        if self.reel and not self.motion_reduced:self.player=Player(self._frame,self.reel.fps);root.bind('<Destroy>',lambda event:self.player.stop() if event.widget is root else None,add='+')
+        if self.reel and not self.motion_reduced:self.player=Player(self._frame,max(30,self.reel.fps) if self.cheia else self.reel.fps);root.bind('<Destroy>',lambda event:self.player.stop() if event.widget is root else None,add='+')
 
     # -- medidas ----------------------------------------------------------
     def s(self,value):return round(value*self.scale)
@@ -347,6 +356,7 @@ class EntrySurface:
     def _stage_view(self):
         """Fundo do palco e, sobre ele, a area viva do nucleo."""
         c,s=self.canvas,self.s;self.reel=None;self.core_photo=None;self.wires=[];self._core_at=-1;self.center=(349,310);self.radius=130
+        if self.cheia:self._stage_full();return
         if self.materials.available:
             Image,_,Draw,Filter,_,Ops,_=self.materials.pil
             self.matrix=None
@@ -371,11 +381,79 @@ class EntrySurface:
         self.core_caption=c.create_text(s(50),s(HEIGHT-46),text='',fill=MUTED,font=self.font(15),anchor='w',width=s(600))
         self.clock=c.create_text(0,0,text='',state='hidden')
 
+    RAIO=236          # do centro do nucleo ate onde a gravacao ainda interessa
+    def _stage_full(self):
+        """Tela inteira: o mundo gravado, espelhado em volta do nucleo, com ele no centro exato
+        em que o Jarvis vai aparecer. Assim um se dissolve no outro sem sair do lugar."""
+        c,s=self.canvas,self.s;cx,cy=self.center;self.matrix=None;middle=self.height*.481
+        if self.materials.available:
+            Image,_,Draw,Filter,_,_,Chops=self.materials.pil
+            try:
+                # A chuva so nos temas dela; nos outros, o salao de colunas, que e o mundo que vem a seguir.
+                base,world=('matrix','matrix.jpg') if self.theme['scene']=='rain' or not (ENTRY/'nucleo.pack').is_file() else ('prime','fundo.jpg')
+                if self.theme['id']!=base:
+                    from core.light_stage import recolour
+                    self.matrix=recolour(self.theme,themes.find(base))
+                with Image.open(ENTRY/world) as picture:source=picture.convert('RGB')
+                right=source.crop((cx,0,source.width,source.height));native=Image.new('RGB',(right.width*2,source.height));native.paste(right.transpose(Image.Transpose.FLIP_LEFT_RIGHT),(0,0));native.paste(right,(right.width,0))
+                k=self.zoom=max(self.width/native.width,middle/cy,(self.height-middle)/(source.height-cy));box=(native.width/2-self.width/2/k,cy-middle/k,native.width/2+self.width/2/k,cy+(self.height-middle)/k)
+                whole=native.transform((self.width,self.height),Image.Transform.EXTENT,box,Image.Resampling.BICUBIC)
+                # O rodape escurece devagar: e onde as palavras moram.
+                shade=Image.linear_gradient('L').resize((self.width,self.height)).point([round(255*(1-.80*max(0,min(1,(v/255-.66)/.26)))) for v in range(256)]);self.world=self._tint(Chops.multiply(whole,Image.merge('RGB',(shade,)*3)))
+                self.tom_luz=(.45,1.,.62) if base=='matrix' else (.46,.86,1.);self.reel=Reel(Image,'matrix' if base=='matrix' else 'nucleo');side=self.reel.side;reach=self.RAIO;self.chao=native.crop((right.width-reach,cy-reach,right.width+reach,cy+reach))
+                self.ramp=Image.linear_gradient('L').resize((side,side));grain=Image.effect_noise((side//4,side//4),46).resize((side,side));self.ramp=Image.blend(self.ramp,grain,.13)
+                self.roda=Image.radial_gradient('L').resize((reach*2,)*2).point([round(255*max(0,min(1,(1-v*1.4142/255)/.16))) for v in range(256)])
+                self.brilho=Image.radial_gradient('L').resize((reach*2,)*2).point([round(255*max(0,1-v*1.4142/255)**3.2) for v in range(256)])
+                wide=side-190;across=self.materials.gradient((wide,40),[(0,(0,)*4),(.5,(255,)*4),(1,(0,)*4)],horizontal=True).getchannel(0);down=Image.new('L',(wide,40));pen=Draw.Draw(down)
+                for thick,alpha in ((16,22),(9,48),(4,96),(1,235)):pen.rectangle((0,20-thick,wide,20+thick),fill=alpha)
+                alpha=Chops.multiply(across,down.filter(Filter.GaussianBlur(1.2)));self.light=Image.merge('RGBA',[Image.new('L',(wide,40),v) for v in A(190,238,255,255)[:3]]+[alpha]);self.size=round(reach*2*k)
+            except (OSError,ValueError,KeyError):self.reel=None;self.world=Image.new('RGB',(self.width,self.height),BACKGROUND)
+            self._keep(c.create_image,0,0,self.world)
+        x=self.width/2
+        if self.reel:self.core_photo=self.materials.photo(self._frame(0));c.create_image(x-self.size/2,middle-self.size/2,image=self.core_photo,anchor='nw')
+        else:
+            self.center=(self.across/2,self.down*.481);self.radius=150;lines,_=core_lines(0);self.wires=[c.create_line(0,0,0,0,fill=ACCENT if kind!='heart' else WARM) for _,_,kind in lines]
+        self.title=c.create_text(x,s(self.down*.845),text='Preparando o Jarvis',fill=TITLE,font=self.font(34,title=True),anchor='center',justify='center')
+        self.core_caption=c.create_text(x,s(self.down*.845+38),text='',fill=MUTED,font=self.font(16),anchor='center',justify='center',width=s(660))
+        half=s(170);y=s(self.down*.845+72);self.fio=(round(x-half),y,round(x+half),y+max(2,s(2)));c.create_rectangle(*self.fio,fill=LINE,outline='',tags='fio');self.fio_cheio=c.create_rectangle(0,0,0,0,fill=ACCENT,outline='',tags='fio')
+        shut=c.create_text(self.width-s(34),s(32),text='×',fill=DIM,font=self.font(26),tags='sair');c.tag_bind('sair','<Enter>',lambda _:(c.configure(cursor='hand2'),c.itemconfigure(shut,fill=T('#ffffff'))));c.tag_bind('sair','<Leave>',lambda _:(c.configure(cursor=''),c.itemconfigure(shut,fill=DIM)))
+        c.tag_bind('sair','<ButtonRelease-1>',lambda _:self.on_close and self.on_close());self.clock=c.create_text(0,0,text='',state='hidden')
+
+    def mostrar_cartao(self,show):
+        """O cartao com etapas e escolhas; fora dele, so a cena."""
+        if self.cheia and getattr(self,'_pe',.845)!=.845:self._rodape(.845)
+        if not self.cheia or getattr(self,'_cartao',None)==bool(show):return
+        self._cartao=bool(show);self.canvas.itemconfigure('cartao',state='normal' if show else 'hidden');self.canvas.itemconfigure('fio',state='hidden' if show else 'normal')
+
+    def perguntar(self,title,text,actions):
+        """Uma escolha no centro da cena, sem cartao."""
+        self.mostrar_cartao(False);self.canvas.itemconfigure('fio',state='hidden');self.set_title(title);self.set_caption(text)
+        # Texto de ate duas linhas mora no lugar de sempre; o que passar disso sobe o conjunto em vez de
+        # cobrir o titulo e os botoes.
+        box=self.canvas.bbox(self.core_caption) or (0,0,0,0);self._sobra=max(0.,(box[3]-box[1])/self.scale-44)
+        self._rodape(.775-self._sobra/self.down);self.set_actions(actions,centro=True)
+
+    def _rodape(self,part):
+        """Altura das palavras: sobem quando ha botoes embaixo."""
+        x=self.width/2;self._pe=part;self.canvas.coords(self.title,x,self.s(self.down*part));self.canvas.coords(self.core_caption,x,self.s(self.down*part+50+getattr(self,'_sobra',0.)/2 if part<.8 else self.down*part+38))
+
+    def dissolver(self,done):
+        """O nucleo recolhe para um ponto de luz e a tela inteira clareia para o que esta atras."""
+        if self._saindo is None:self._saindo=(time.monotonic(),done)
+
     def _tint(self,image):return image.convert('RGB',self.matrix) if self.matrix else image
+
+    def _centrado(self,image):
+        """Do quadro gravado, so o nucleo, assentado no mundo espelhado."""
+        Image,_,_,_,Enhance,_,Chops=self.materials.pil;cx,cy=349,310;reach=self.RAIO;core=image.crop((cx-reach,cy-reach,cx+reach,cy+reach));end=self._fim
+        if end<=.001:return Image.composite(core,self.chao,self.roda)
+        keep=max(.05,1-end*.93);small=max(8,round(reach*2*keep));patch=Image.new('L',(reach*2,)*2);at=reach-small//2;patch.paste(self.roda.resize((small,small)).point(lambda v:round(v*(1-end*.75))),(at,at));# O desenho que mora no proprio fundo escurece junto: no fim so resta o ponto de luz.
+        ground=Enhance.Brightness(self.chao).enhance(1-.94*end);full=ground.copy();full.paste(core.resize((small,small),Image.Resampling.BILINEAR),(at,at))
+        out=Image.composite(Image.composite(full,ground,patch),self.chao,self.roda);glow=self.brilho.point(lambda v:round(v*min(1,end*1.25)));light=Image.merge('RGB',[glow.point(lambda v,k=k:round(v*k)) for k in self.tom_luz]);return Chops.screen(out,light)
 
     def _frame(self,seconds):
         """Um quadro: esboco embaixo, vivo ate a linha de materializacao."""
-        Image,_,Draw,_,Enhance,_,Chops=self.materials.pil;index=int(seconds*self.reel.fps);side=self.reel.side;life=self._alive
+        Image,_,Draw,_,Enhance,_,Chops=self.materials.pil;index=int(seconds*self.reel.fps) if self.reel.fps>=24 else seconds*self.reel.fps;side=self.reel.side;life=self._alive
         image=self.reel.frame('a',index) if life<.999 else self.reel.frame('b',index)
         if .001<life<.999:
             # A linha sobe do chao ao topo; o grao deixa a borda organica.
@@ -386,13 +464,14 @@ class EntrySurface:
                 image.paste(self.light,(60,y-self.light.height//2),self.light)
         if self._tone=='error':
             image=image.convert('RGB',(.55,.35,.55,0,.16,.22,.12,0,.18,.20,.20,0))
+        if self.cheia:image=self._centrado(image);side=image.width
         if self._flash>.01:image=Enhance.Brightness(image).enhance(1+1.5*self._flash)
         image=self._tint(image)
         return image if self.size==side else image.resize((self.size,self.size),Image.Resampling.BILINEAR)
 
     # -- cartao -------------------------------------------------------------
     def _card(self,version):
-        c,s=self.canvas,self.s;x,y,w,h=CARD;self.left,self.right=x+30,x+w-30;left,right=self.left,self.right
+        c,s=self.canvas,self.s;x,y,w,h=self.card;self.left,self.right=x+30,x+w-30;left,right=self.left,self.right;before=set(c.find_all())
         if self.materials.available:
             Image,_,_,Filter,_,_,_=self.materials.pil;box=(s(x+7),s(y+7),s(x+w-7),s(y+h-7))
             back=self.world.crop(box).filter(Filter.GaussianBlur(16*self.scale));self._keep(c.create_image,box[0],box[1],back)
@@ -427,7 +506,11 @@ class EntrySurface:
             at=first+index*36-2
             c.create_text(s(column),s(at-7),text=label,fill=DIM,font=self.font(12),anchor='e');self.fields[key]=c.create_text(s(column),s(at+9),text='—',fill=FIELD,font=self.font(14,True),anchor='e')
         self.hint=c.create_text(s(left),s(y+398),text='',fill=TONES['info'],font=self.font(13),anchor='nw',width=s(right-left))
-        self.version_label=c.create_text(s(WIDTH-20),s(HEIGHT-16),text=('v'+version) if version else '',fill=DIM,font=self.font(12),anchor='e')
+        # Tudo que nasceu aqui e do cartao: some e volta junto.
+        for item in c.find_all():
+            if item not in before:c.addtag_withtag('cartao',item)
+        self.version_label=c.create_text(s(self.across-20),s(self.down-16),text=('v'+version) if version else '',fill=DIM,font=self.font(12),anchor='e')
+        self.mostrar_cartao(False)
 
     # -- conteudo ---------------------------------------------------------
     def set_title(self,text):self.canvas.itemconfigure(self.title,text=text)
@@ -452,6 +535,12 @@ class EntrySurface:
         """Nucleo pronto: o Jarvis instalado aparece vivo, nao em esboco."""
         self._wanted_life=max(0.0,min(1.0,value))
         if self.motion_reduced:self._alive=self._wanted_life
+
+    def acordar(self):
+        """O momento de acordar: o nucleo acende de vez, com um clarao, combinando com a cena."""
+        self._wanted_life=1.0
+        if self.motion_reduced:self._alive=1.0
+        else:self._flash=1.0
 
     def _life(self):
         """Quanto do nucleo ja se materializou, somando etapas e transferencia."""
@@ -507,15 +596,20 @@ class EntrySurface:
         self.set_stage(stages[key],text,state if state in ('error','warning') else 'working')
 
     # -- acoes ------------------------------------------------------------
-    def set_actions(self,actions):
+    def set_actions(self,actions,centro=False):
         """actions: sequencia de (texto, funcao, 'primary'|'secondary')."""
         for button in self.buttons:button.remove()
         self.buttons=[CanvasButton(self,label,command,kind) for label,command,kind in actions]
         self.focus_index=-1
         if not self.buttons:self.canvas.configure(cursor='');return
+        if centro:
+            gap=self.s(16);total=sum(button.width for button in self.buttons)+gap*(len(self.buttons)-1);x=(self.width-total)//2;y=self.s(self.down*self._pe+92+getattr(self,'_sobra',0.))
+            for button in self.buttons:button.draw(x,y+(self.buttons[0].height-button.height)//2);x+=button.width+gap
+            self._focus_step(1);return
+        self.mostrar_cartao(True)
         # A acao principal ocupa a largura do cartao; as outras dividem a linha de baixo.
         main=[button for button in self.buttons if button.kind=='primary'][:1];others=[button for button in self.buttons if button not in main]
-        left,wide,gap=self.s(self.left),self.s(self.right)-self.s(self.left),self.s(10);bottom=self.s(CARD[1]+CARD[3]-32)
+        left,wide,gap=self.s(self.left),self.s(self.right)-self.s(self.left),self.s(10);bottom=self.s(self.card[1]+self.card[3]-32)
         rows=[others[i:i+2] for i in range(0,len(others),2)]
         for row in reversed(rows):
             each=(wide-gap*(len(row)-1))//len(row);top=bottom-row[0].height
@@ -537,7 +631,8 @@ class EntrySurface:
 
     # -- janela -----------------------------------------------------------
     def _start_drag(self,event):
-        inside=event.x<self.s(CARD[0]) or event.y<self.s(CARD[1]+88) and event.x<self.s(CARD[0]+CARD[2]-60)
+        if self.cheia:return
+        x,y,w,_=self.card;inside=event.x<self.s(x) or event.y<self.s(y+88) and event.x<self.s(x+w-60)
         self._drag=(event.x_root-self.root.winfo_x(),event.y_root-self.root.winfo_y()) if inside else None
 
     def _move(self,event):
@@ -545,6 +640,12 @@ class EntrySurface:
 
     def animate(self,seconds):
         s,c=self.s,self.canvas;elapsed=max(0,min(.5,seconds-self._last));self._last=seconds
+        if self._saindo is not None:
+            past=time.monotonic()-self._saindo[0];self._fim=1. if self.motion_reduced else min(1.,past/.55)
+            try:self.root.attributes('-alpha',max(0.,min(1.,1-(past-.42)/.34)))
+            except tk.TclError:pass
+            if past>=.78:
+                done=self._saindo[1];self._saindo=None;done();return
         if self.motion_reduced:seconds=0;self._alive=self._life();self._flash=0.
         else:
             self._alive+=(self._life()-self._alive)*min(1,elapsed*1.9);self._flash*=max(0,1-elapsed*2.2)
@@ -558,7 +659,8 @@ class EntrySurface:
             else:
                 (cx,cy),k=self.center,self.radius;lines,_=core_lines(seconds)
                 for item,(a,b,_kind) in zip(self.wires,lines):c.coords(item,s(cx+a[0]*k),s(cy+a[1]*k),s(cx+b[0]*k),s(cy+b[1]*k))
-        y=s(CARD[1]+92);x=self.left+(self.right-self.left-70)*((seconds/5)%1)
+        if self.cheia:self._fio_passo(seconds,elapsed)
+        y=s(self.card[1]+92);x=self.left+(self.right-self.left-70)*((seconds/5)%1)
         if self.motion_reduced:c.coords(self.beam,0,0,0,0)
         else:c.coords(self.beam,s(x),y,s(x+70),y)
         left,top,right,bottom=self.bar_box;span=right-left-2
@@ -572,3 +674,9 @@ class EntrySurface:
             end=left+1+span*self._shown;c.coords(self.bar,left+1,top+1,end,bottom)
             if self._shown>.01:c.coords(self.bar_light,max(left+1,end-s(18)),top+1,end,bottom)
             else:c.coords(self.bar_light,0,0,0,0)
+
+    def _fio_passo(self,seconds,elapsed):
+        """O fio de progresso do caminho normal: corre enquanto nao ha total e enche quando ha."""
+        left,top,right,bottom=self.fio;span=right-left
+        done=sum(state in ('ok','warning') for state in self.states.values())/max(1,len(self.states));self._fio=getattr(self,'_fio',0.)+(done-getattr(self,'_fio',0.))*min(1,elapsed*3 if elapsed else 1)
+        end=left+span*self._fio;self.canvas.coords(self.fio_cheio,left,top,max(left,end),bottom)

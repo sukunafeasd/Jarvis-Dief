@@ -33,10 +33,23 @@ def _summary(state):
     return {'title':'Aguardando seu pedido','detail':'Descreva o que deseja criar ou ajustar.','status':'pending'}
 
 
+def _files(state):
+    """Nomes dos arquivos que o motor escreveu nesta etapa: so o nome, nunca o caminho nem comandos."""
+    names=[]
+    for item in state.get('activities') or []:
+        if item.get('title')=='Turn completed':names.clear()
+        if item.get('title')!='File changes':continue
+        for path in str(item.get('detail') or '').split(','):
+            name=path.strip().replace('\\','/').rstrip('/').rsplit('/',1)[-1][:40]
+            if name and name not in names:names.append(name)
+    return names[-12:]
+
+
 def project_snapshot(state):
     project=state.get('project') or {}
     return {'project':project.get('name','') if isinstance(project,dict) else str(project),
-            'state':state.get('phase','idle'),'visible':True,
+            'state':'running' if state.get('command_pending') else state.get('phase','idle'),'visible':True,
+            'generation_verified':bool(state.get('generation_verified')),'arquivos':_files(state),
             'engine':'Codex' if state.get('authenticated') else 'Conexão necessária',
             'preview_url':state.get('preview_url'),
             'preview_version':project.get('revision') if isinstance(project,dict) else None,

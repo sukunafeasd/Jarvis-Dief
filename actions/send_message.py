@@ -238,12 +238,6 @@ _PLATFORM_MAP = [
 ]
 
 
-def _resolve_platform(platform_str: str):
-    key = platform_str.lower().strip()
-    if key in {'whatsapp','whatsapp web','wp','wapp','wtts','wpp','wtss'}:return _send_whatsapp
-    return lambda r,m:'Envio não disponível sem um transporte verificado. Nenhum clique cego realizado.'
-
-
 def send_message(
     parameters: dict,
     response=None,

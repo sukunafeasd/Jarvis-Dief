@@ -890,7 +890,9 @@ def finish_components(python, application, stop, root):
     """Com o Jarvis aberto: traz os componentes das ferramentas, sem disputar o computador."""
     from core import componentes,motor_pacotes
     folder=Path(python).parents[1]
-    if motor_pacotes.engine(root) is None or componentes.read(folder)['estado']=='completo':return False
+    from core.enxugar import uma_vez
+    if componentes.read(folder)['estado']=='completo':uma_vez(root,folder,stop.is_set);return False
+    if motor_pacotes.engine(root) is None:return False
     names=set(motor_pacotes.entries(requirements_file(application)));rest=names-motor_pacotes.essential(application);componentes.write(folder,'preparando')
     class Quiet:
         last=0.
@@ -900,7 +902,7 @@ def finish_components(python, application, stop, root):
     try:motor_pacotes.install(root,python,application,rest,Quiet(),stop,low=True)
     except InterruptedError:componentes.write(folder,'essencial');raise
     except Exception:componentes.write(folder,'falhou');raise
-    _record_state(python,application,stop);componentes.write(folder,'completo')
+    _record_state(python,application,stop);componentes.write(folder,'completo');uma_vez(root,folder,stop.is_set)
     # Preparar os modulos agora deixa a proxima abertura mais rapida.
     try:run([str(python),'-I','-m','compileall','-q','-j','2',str(folder/'Lib/site-packages')],stop,timeout=900)
     except (InterruptedError,RuntimeError):pass
